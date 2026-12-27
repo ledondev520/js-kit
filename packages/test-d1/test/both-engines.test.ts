@@ -58,6 +58,8 @@ describe.each(ENGINES)("a D1 binding over $engine", ({ open }: { readonly open: 
     expect(await run("select id, email from orders")).toMatchObject({ results: [{ id: 1, email: "a@example.com" }, { id: 2, email: "b@example.com" }], meta: { changes: 0, changed_db: false } });
     expect((await d1.prepare("update orders set paid = 1 where id = 1 returning id, paid").all()).results).toEqual([{ id: 1, paid: 1 }]);
     expect((await run("update orders set paid = 1 where id = 99")).meta).toMatchObject({ changes: 0, changed_db: false });
+    expect((await run("create table more (id integer)")).meta).toMatchObject({ changes: 0, changed_db: true });
+    expect((await run("alter table more add column name text")).meta).toMatchObject({ changes: 0, changed_db: false });
   });
 
   it("counts the rows that triggers change as well", async (): Promise<void> => {
@@ -182,6 +184,17 @@ describe.each(ENGINES)("a D1 binding over $engine", ({ open }: { readonly open: 
     expect(await d1.prepare("select count(*) as n from log where order_id = 6").first("n")).toBe(0);
   });
 
+  it("refuses anything but space after the last semicolon", async (): Promise<void> => {
+    for (const sql of ["select 1 as v", "select 1 as v; \n", "select 1 as v -- a note", "; -- a note\nselect 1 as v;"]) expect(await d1.prepare(sql).first("v")).toBe(1);
+    for (const sql of ["select 1; -- a note", "select 1; /* a note */", "select 1;;", "select 1;\n;", ";"]) {
+      expect(await failing((): Promise<unknown> => run(sql))).toBe("D1_ERROR: SQL code did not contain a statement.");
+    }
+  });
+
+  it("takes a double-quoted name that is no column for text", async (): Promise<void> => {
+    expect(await d1.prepare('select "no such column" as v from orders').first("v")).toBe("no such column");
+  });
+
   it("takes each line of exec() as a query of its own", async (): Promise<void> => {
     expect(await d1.exec("insert into log (order_id) values (1);\n\ninsert into log (order_id) values (2); insert into log (order_id) values (3);\n")).toMatchObject({ count: 2 });
     expect(await count("log")).toBe(5);
@@ -189,6 +202,9 @@ describe.each(ENGINES)("a D1 binding over $engine", ({ open }: { readonly open: 
     expect(await failing((): Promise<unknown> => d1.exec("insert into log (order_id) values (9);\nselect * from missing;"))).toMatch(/^D1_EXEC_ERROR: .*no such table: missing/);
     expect(await count("log")).toBe(5);
     expect(await failing((): Promise<unknown> => d1.exec(""))).toMatch(/^D1_EXEC_ERROR: .*No SQL statements detected/);
+    expect(await d1.exec("-- a note\nselect 1;\n  -- another\nselect 2")).toMatchObject({ count: 2 });
+    expect(await failing((): Promise<unknown> => d1.exec("-- a note"))).toMatch(/^D1_EXEC_ERROR: .*No SQL statements detected/);
+    expect(await failing((): Promise<unknown> => d1.exec("select 1; -- a note"))).toMatch(/^D1_EXEC_ERROR: .*did not contain a statement/);
   });
 
   it("refuses what D1 does not allow", async (): Promise<void> => {

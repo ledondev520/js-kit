@@ -48,9 +48,16 @@ function endsHere(draft: Draft): boolean {
   return beforeLast === ";" && last?.toLowerCase() === "end";
 }
 
+export type Script = {
+  readonly statements: readonly Statement[];
+  /** Whether a comment or another semicolon comes after the last statement's own semicolon. */
+  readonly hasStrayEnd: boolean;
+};
+
 /** Splits a script into statements. A semicolon in a string, a quoted name, a comment or a trigger body does not split. */
-export function splitStatements(sql: string): readonly Statement[] {
+export function readScript(sql: string): Script {
   let statements: Statement[] = [];
+  let hasStrayEnd: boolean = false;
   let draft: Draft = emptyDraft();
 
   function finish(end: number): void {
@@ -60,16 +67,22 @@ export function splitStatements(sql: string): readonly Statement[] {
 
   for (const match of sql.matchAll(TOKEN)) {
     const token: string = match[0];
+    if (statements.length > 0 && draft.start === undefined && token.trim() !== "") hasStrayEnd = true;
     if (match.groups?.["space"] !== undefined) continue;
     if (token === ";" && endsHere(draft)) {
       finish(match.index);
       continue;
     }
     draft.start ??= match.index;
+    hasStrayEnd = false;
     if (match.groups?.["word"] !== undefined) draft.words.push(token.toLowerCase());
     if (match.groups?.["parameter"] !== undefined) countParameter(draft, token);
     draft.tail = [...draft.tail, token].slice(-2);
   }
   finish(sql.length);
-  return statements;
+  return { statements, hasStrayEnd };
+}
+
+export function splitStatements(sql: string): readonly Statement[] {
+  return readScript(sql).statements;
 }

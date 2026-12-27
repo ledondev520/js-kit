@@ -1,8 +1,8 @@
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import type { D1Database, D1DatabaseSession, D1ExecResult, D1Meta, D1PreparedStatement, D1Result } from "@cloudflare/workers-types";
 import { d1Error, sqliteError } from "./d1-error.js";
-import { splitStatements } from "./statements.js";
-import type { Statement } from "./statements.js";
+import { readScript } from "./statements.js";
+import type { Script, Statement } from "./statements.js";
 
 const MAX_PARAMETERS: number = 100;
 const MAX_STATEMENT_BYTES: number = 100_000;
@@ -48,7 +48,8 @@ type Outcome = {
 
 type Totals = {
   readonly changes: number;
-  readonly schemaVersion: number;
+  readonly lastRowId: number;
+  readonly size: number;
 };
 
 function unsupported(value: unknown): Error {
@@ -92,9 +93,10 @@ function refuseWhatD1Refuses(statement: Statement): void {
 
 function parsed({ sql, values }: Bound): readonly Statement[] {
   if (Buffer.byteLength(sql) > MAX_STATEMENT_BYTES) throw d1Error("statement too long: SQLITE_TOOBIG");
-  const statements: readonly Statement[] = splitStatements(sql);
+  const { statements, hasStrayEnd }: Script = readScript(sql);
   const last: Statement | undefined = statements.at(-1);
-  if (last === undefined) throw d1Error("No SQL statements detected.");
+  // D1 goes on after the last semicolon while there is anything but space, and a comment is no statement.
+  if (last === undefined || hasStrayEnd) throw d1Error("SQL code did not contain a statement.");
   if (statements.slice(0, -1).some((statement: Statement): boolean => statement.parameterCount > 0)) {
     throw d1Error("When executing multiple SQL statements in a single call, only the last statement can have parameters.");
   }
@@ -109,7 +111,11 @@ function readNumber(sqlite: DatabaseSync, sql: string): number {
 }
 
 function totalsOf(sqlite: DatabaseSync): Totals {
-  return { changes: readNumber(sqlite, "select total_changes()"), schemaVersion: readNumber(sqlite, "pragma schema_version") };
+  return {
+    changes: readNumber(sqlite, "select total_changes()"),
+    lastRowId: readNumber(sqlite, "select last_insert_rowid()"),
+    size: readNumber(sqlite, "pragma page_count") * readNumber(sqlite, "pragma page_size"),
+  };
 }
 
 function metaSince(sqlite: DatabaseSync, before: Totals): D1Meta & Record<string, unknown> {
@@ -122,9 +128,10 @@ function metaSince(sqlite: DatabaseSync, before: Totals): D1Meta & Record<string
     timings: { sql_duration_ms: 0 },
     duration: 0,
     changes,
-    last_row_id: readNumber(sqlite, "select last_insert_rowid()"),
-    changed_db: changes > 0 || after.schemaVersion !== before.schemaVersion,
-    size_after: readNumber(sqlite, "pragma page_count") * readNumber(sqlite, "pragma page_size"),
+    last_row_id: after.lastRowId,
+    // D1 looks at these three and not at the schema, so a new column or view does not count.
+    changed_db: changes > 0 || after.lastRowId !== before.lastRowId || after.size !== before.size,
+    size_after: after.size,
     // SQLite does not count these, and a number that looks real would pass a test that means something else.
     rows_read: -1,
     rows_written: -1,
@@ -160,11 +167,18 @@ function runBound(sqlite: DatabaseSync, bound: Bound): Outcome {
   return { columns, rows, meta: metaSince(sqlite, before) };
 }
 
+/** Whether D1 passes over a text: it holds nothing but space and lines that start with `--`. */
+function isBlank({ sql }: Bound): boolean {
+  return sql.replaceAll(/^\s*--.*/gm, "").trim() === "";
+}
+
 /** Runs everything in one transaction, without a pause in which another caller could get in between. */
 function runTogether(sqlite: DatabaseSync, all: readonly Bound[]): readonly Outcome[] {
+  const runnable: readonly Bound[] = all.filter((bound: Bound): boolean => !isBlank(bound));
+  if (runnable.length === 0) throw d1Error("No SQL statements detected.");
   sqlite.exec("begin");
   try {
-    const outcomes: readonly Outcome[] = all.map((bound: Bound): Outcome => runBound(sqlite, bound));
+    const outcomes: readonly Outcome[] = runnable.map((bound: Bound): Outcome => runBound(sqlite, bound));
     try {
       sqlite.exec("commit");
     } catch (error: unknown) {
@@ -172,7 +186,8 @@ function runTogether(sqlite: DatabaseSync, all: readonly Bound[]): readonly Outc
     }
     return outcomes;
   } catch (error: unknown) {
-    sqlite.exec("rollback");
+    // After "insert or rollback" there is none left to roll back.
+    if (sqlite.isTransaction) sqlite.exec("rollback");
     throw error;
   }
 }
@@ -234,7 +249,6 @@ export function bindSqlite(sqlite: DatabaseSync): D1Database {
   return {
     prepare: (sql: string): D1PreparedStatement => prepared({ sql, values: [] }),
     async batch<Row>(statements: D1PreparedStatement[]): Promise<D1Result<Row>[]> {
-      if (statements.length === 0) throw d1Error("No SQL statements detected.");
       const all: readonly Bound[] = statements.map((statement: D1PreparedStatement): Bound => {
         const bound: Bound | undefined = boundOf.get(statement);
         if (bound === undefined) throw new TypeError("batch() takes statements from this database's prepare()");
@@ -244,16 +258,13 @@ export function bindSqlite(sqlite: DatabaseSync): D1Database {
     },
     // D1 takes each line of the text as a query of its own, so a statement over two lines is an error.
     async exec(sql: string): Promise<D1ExecResult> {
-      const lines: readonly string[] = sql.split("\n").filter((line: string): boolean => line.trim() !== "");
+      const lines: readonly Bound[] = sql.split("\n").map((line: string): Bound => ({ sql: line, values: [] }));
       try {
-        if (lines.length === 0) throw d1Error("No SQL statements detected.");
-        const runnable: readonly string[] = lines.filter((line: string): boolean => splitStatements(line).length > 0);
-        runTogether(sqlite, runnable.map((line: string): Bound => ({ sql: line, values: [] })));
+        return { count: runTogether(sqlite, lines).length, duration: 0 };
       } catch (error: unknown) {
         const reason: string = error instanceof Error ? error.message.replace(/^D1_ERROR: /, "") : String(error);
         throw new Error(`D1_EXEC_ERROR: ${reason}`, { cause: error });
       }
-      return { count: lines.length, duration: 0 };
     },
     withSession(): D1DatabaseSession {
       throw notOffered("withSession()");

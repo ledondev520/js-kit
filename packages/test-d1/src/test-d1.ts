@@ -75,7 +75,7 @@ async function apply(d1: D1Database, scripts: readonly Script[]): Promise<void> 
 /** A D1 binding over node:sqlite, in memory. Ready in milliseconds, so every test can have its own. */
 export async function sqliteD1(options: TestD1Options = {}): Promise<SqliteTestD1> {
   const scripts: readonly Script[] = scriptsFor(options);
-  let sqlite: DatabaseSync = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
+  let sqlite: DatabaseSync = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: true });
   const d1: D1Database = bindSqlite(sqlite);
   try {
     await apply(d1, scripts);
