@@ -32,7 +32,7 @@ if (result.kind === "refused") {
 }
 ```
 
-Make the purpose from what the value is for (the column, say) and whose it is (the row's owner or id). Every part must be known again when you open the value.
+Make the purpose from what the value is for (the column, say) and whose it is (the row's owner or id). Every part must be text, and known again when you open the value.
 
 | Export | What it does |
 | --- | --- |

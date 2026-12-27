@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/sealed-value",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Encrypt a small secret for storage with AES-256-GCM as one string that names its key, can expire and opens only for the purpose it was sealed for, with key rotation and a way to open values older code stored. Web Crypto only, for Node and Cloudflare Workers.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",
