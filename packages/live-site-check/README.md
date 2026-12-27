@@ -111,7 +111,7 @@ Scripts, stylesheets, icons, pictures and fonts that a page or stylesheet uses a
 - Redirects are read, not followed off the site, so request headers never reach another host.
 - The private text it finds is not printed, only the name you gave its pattern.
 - A 401 or 403 from the build address ends the wait at once. It does not sign in anywhere.
-- A misspelled key is an error, so a check cannot be skipped without a word.
+- A misspelled key is an error at every level, and so is text where a list belongs, so a check cannot be skipped without a word.
 
 ## Limits
 

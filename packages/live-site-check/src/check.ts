@@ -448,6 +448,7 @@ export async function checkSite(config: SiteConfig, options: CheckSiteOptions = 
   const origin: string = parseOrigin(options.url ?? config.url);
   const { expected, waitMs = 5 * 60_000, checkMs = 10 * 60_000, folder = ".", onWait = (): void => undefined }: CheckSiteOptions = options;
   if (config.build !== undefined && expected === undefined) throw new Error("The config has a build address, so the expected commit or version is needed");
+  if (expected === "") throw new Error("The expected build is empty. Is the variable that names it set?");
   if (config.build === undefined && expected !== undefined) throw new Error("There is an expected build, but the config has no build address to read it from");
   const limits: { readonly headers: Readonly<Record<string, string>>; readonly timeoutMs: number; readonly maxBytes: number } = {
     headers: config.requestHeaders ?? {},
