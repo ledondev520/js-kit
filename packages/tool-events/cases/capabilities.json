@@ -1,0 +1,77 @@
+{
+ "about": "Answers to --capabilities, and whether a reader that expects `schema` and `contract` takes them. `fits_json_schema` is about schema/tool-capabilities-1.schema.json.",
+ "cases": [
+  {
+   "name": "the least a tool may say",
+   "schema": "example-capabilities",
+   "text": "{\"schema\":\"example-capabilities\",\"schema_version\":\"1.0\",\"tool\":\"example-tool\",\"tool_version\":\"1.0.0\",\"events\":[1]}",
+   "features": [],
+   "fits_json_schema": true
+  },
+  {
+   "name": "with features, a contract and fields of its own",
+   "schema": "wave-capabilities",
+   "contract": "wave-linked-v1",
+   "text": "{\"schema\":\"wave-capabilities\",\"schema_version\":\"1.0\",\"tool\":\"wave-tool\",\"tool_version\":\"0.2.0\",\"contract\":\"wave-linked-v1\",\"events\":[1],\"features\":[\"events\",\"stdin-control\",\"probe\"],\"platform\":{\"os\":\"macos\",\"arch\":\"arm64\"},\"ffmpeg\":{\"found\":false,\"version\":null,\"source\":null}}\n",
+   "features": ["events", "stdin-control", "probe"],
+   "fits_json_schema": true
+  },
+  {
+   "name": "a tool that also speaks a later major",
+   "schema": "agent-capabilities",
+   "text": "{\"schema\":\"agent-capabilities\",\"schema_version\":\"1.2\",\"tool\":\"agent-tool\",\"tool_version\":\"0.4.0\",\"events\":[2,1],\"features\":[\"stdin-control\",\"status\"],\"error_codes\":[\"INTERNAL\"]}",
+   "features": ["stdin-control", "status"],
+   "fits_json_schema": true
+  },
+  {
+   "name": "a tool that only speaks a later major",
+   "schema": "example-capabilities",
+   "text": "{\"schema\":\"example-capabilities\",\"schema_version\":\"1.0\",\"tool\":\"example-tool\",\"tool_version\":\"1.0.0\",\"events\":[2]}",
+   "refused": true,
+   "fits_json_schema": false
+  },
+  {
+   "name": "another tool",
+   "schema": "example-capabilities",
+   "text": "{\"schema\":\"example-placeholder\",\"schema_version\":\"1.0\",\"tool\":\"example-tool\",\"tool_version\":\"1.0.0\",\"events\":[1]}",
+   "refused": true,
+   "fits_json_schema": true
+  },
+  {
+   "name": "another contract",
+   "schema": "example-capabilities",
+   "contract": "example-linked-v1",
+   "text": "{\"schema\":\"example-capabilities\",\"schema_version\":\"1.0\",\"tool\":\"example-tool\",\"tool_version\":\"1.0.0\",\"events\":[1]}",
+   "refused": true,
+   "fits_json_schema": true
+  },
+  {
+   "name": "the next major of the answer",
+   "schema": "example-capabilities",
+   "text": "{\"schema\":\"example-capabilities\",\"schema_version\":\"2.0\",\"tool\":\"example-tool\",\"tool_version\":\"1.0.0\",\"events\":[1]}",
+   "refused": true,
+   "fits_json_schema": false
+  },
+  {
+   "name": "features that are no list",
+   "schema": "example-capabilities",
+   "text": "{\"schema\":\"example-capabilities\",\"schema_version\":\"1.0\",\"tool\":\"example-tool\",\"tool_version\":\"1.0.0\",\"events\":[1],\"features\":\"stdin-control\"}",
+   "refused": true,
+   "fits_json_schema": false
+  },
+  {
+   "name": "help text",
+   "schema": "example-capabilities",
+   "text": "usage: example-tool [options]",
+   "refused": true,
+   "fits_json_schema": false
+  },
+  {
+   "name": "a list",
+   "schema": "example-capabilities",
+   "text": "[]",
+   "refused": true,
+   "fits_json_schema": false
+  }
+ ]
+}
