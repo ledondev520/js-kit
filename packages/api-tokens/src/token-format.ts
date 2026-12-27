@@ -84,7 +84,9 @@ function checkOptions(options: TokenFormatOptions): void {
     throw new Error("Token kinds must be 2 to 31 small letters and digits, starting with a letter");
   }
   if (options.pepper !== undefined && options.pepper.length < SHORTEST_PEPPER) {
-    throw new Error(`The token pepper must be at least ${SHORTEST_PEPPER} characters`);
+    throw new Error(
+      `The token pepper must be at least ${SHORTEST_PEPPER} characters. A new one ends every token stored under the old one`,
+    );
   }
 }
 

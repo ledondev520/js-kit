@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/api-tokens",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Personal API tokens: make one, show it once, store only its digest, check it, list, expire and revoke, with the table for Postgres, SQLite and Cloudflare D1. Tokens last 365 days or never expire. Web Crypto only.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

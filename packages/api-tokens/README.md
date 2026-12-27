@@ -70,7 +70,9 @@ The reasons are `missing`, `malformed`, `unknown`, `revoked` and `expired`. Tell
 | `digestInput` | `"whole-token"` | Or `"secret"`, for the secret part alone |
 | `pepper` | none | A server secret of 32 characters or more. The digest is then an HMAC |
 
-A new service needs only `prefix`. The rest is there so a service with its own code and its own table can move over without ending the tokens people hold: describe the tokens it already issues, and `mint`, `parse` and `digest` work with them. `tokenState(row, now)` says whether such a row is active, expired or revoked, and throws when a stored time does not parse, because a comparison with a bad date would let the token live for good.
+A new service needs only `prefix`. The rest is there so a service with its own code and its own table can move over without ending the tokens people hold: describe the tokens it already issues, and `mint`, `parse` and `digest` work with them. `tokenState(row, now)` says whether such a row is active, expired or revoked. It reads a stored time that names no zone as UTC, and throws when a stored time does not parse, because a comparison with a bad date would let the token live for good.
+
+A service that already uses a pepper has to look at its length first, the live one and those of development and tests. One under 32 characters is refused when the format is made, so the service stops at its start. The stored digests depend on the pepper, so a longer one ends every token made under the old one: give people new tokens, or keep the old check beside this one until the last old token has expired.
 
 You can also write your own `ApiTokenStore`, which has six methods, over the table you have.
 
