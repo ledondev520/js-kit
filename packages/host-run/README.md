@@ -58,7 +58,7 @@ host-run attach "$id" --host builder --out renders/today
 | `--project <name>` | The project's name on the host. Default: the name of its main folder, so worktrees of one clone share it |
 | `--lane <name>` | The checkout to use. Runs in one lane take turns; another lane has a checkout of its own. Default: `main` |
 | `--slot <name>[:<size>]` | Also hold a slot that `size` runs share, across every project on that host. Repeat it to hold several |
-| `--env <name>[=<value>]` | Set a variable. Without a value it is taken from your environment. It travels over ssh's standard input and is never written to disk there |
+| `--env <name>[=<value>]` | Set a variable. Without a value it is taken from your environment. It travels over ssh's standard input and is never written to disk there. `PATH` is refused: its folders go under `path` in the host list |
 | `--pull <pattern>` | Bring these files back, counted from `--dir`; `**` crosses folders, a folder brings everything in it. None found fails a run that passed |
 | `--pull-optional <pattern>` | The same, but finding none is fine |
 | `--out <folder>` | Write `run.log`, `run.json` and `files/` here. Needed with `--pull` |
@@ -81,7 +81,7 @@ host-run attach "$id" --host builder --out renders/today
 | 66 | The command passed, but a file named by `--pull` was not there |
 | 75 | Its turn did not come within `--wait` |
 | 124, 125 | Time limit, idle limit |
-| 129, 130, 143 | Stopped from here (closed terminal, Ctrl-C, terminate); 130 also when `stop` ended it |
+| 129, 130, 141, 143 | Stopped from here (closed terminal, Ctrl-C, an output nobody reads any more, terminate); 130 also when `stop` ended it |
 | 255 | The run could not start, was killed on the host, or was lost for longer than `--grace` |
 
 A command can use the same numbers, so the last line on standard error and `outcome` in `run.json` say which it was.
@@ -135,7 +135,8 @@ process.exitCode = result.code;
 
 - The snapshot is a commit made from a copy of the index. Your index, branch and stash stay as they are, no ref is left behind, and files the project ignores never leave your machine.
 - The commit goes by `git push`, so only what the host lacks travels, git checks every object, and a copy cut short is sent again. A run never starts on half a commit.
-- The checkout on the host is made equal to the commit: a file you deleted is gone there too. Files the project ignores stay, so builds are incremental, until you pass `--clean`.
+- The checkout on the host is made equal to the commit: a file you deleted is gone there too. Files the project ignores stay, so builds are incremental, until you pass `--clean`. When the last run in the lane shares no history with this one, they are deleted, because it was probably another project with the same name.
+- A pulled file that this run did not write, because an incremental build left it as it was or because nothing was built, still comes back, and a note says so.
 - A run belongs to the host once it has started. When the connection drops, host-run comes back and goes on from the byte where the log stopped. When nobody follows a run for the length of `--grace`, the host stops it, unless it was detached.
 - Runs that want the same lane or slot go in the order they came. A run that dies lets go of its place at once, however it died, because the place is a lock the system releases and not a process id in a file.
 - When a run ends, everything that descends from its command is stopped, a browser or daemon in a session of its own included. Processes are matched by id and start time, never by name.
@@ -146,7 +147,9 @@ process.exitCode = result.code;
 - The host cannot be a Windows machine, and its login shell must print nothing to standard output when it runs a command (git refuses that too).
 - Submodules arrive empty and Git LFS files arrive as pointers. It says so when a project has either.
 - Two processes that leave the command's tree between two looks (every 2 seconds) and lose their parent are not found.
-- `*` and `**` in `--pull` skip names that start with a dot, and links to folders are not followed.
+- A clone with `--depth` that moved to a newer commit, and a project without a commit yet, share no history with their last run, so each run there builds from nothing.
+- `*` and `**` in `--pull` skip names that start with a dot, and do not follow a link to a folder. A link that the pattern names, as in `.build/release/App`, is followed.
+- A command that becomes root, as with `sudo`, takes no signal from the host's account, so neither a limit nor `stop` can end it. The run then ends for you after ten seconds, with the limit's exit code and a note that names the process. The lane and its slots stay taken until that process has ended, so give such a command a limit of its own, inside the `sudo`.
 - `files/` in `--out` is added to, not emptied. Use a new folder for each run when an old result must not be mistaken for a new one.
 - It holds one run. For a matrix, start several with a lane each; `Promise.all` over `hostRun` does it.
 

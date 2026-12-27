@@ -149,11 +149,35 @@ it("uses the table that the first migration makes", async (): Promise<void> => {
   expect((await client.query("select version from shop.schema_migrations order by 1", [])).rows).toEqual([{ version: 1 }, { version: 2 }]);
 });
 
+it.each([
+  { shape: "a number", key: "version integer primary key", rows: ["1", "2"] },
+  { shape: "a number as text beside a name", key: "version text primary key, name text", rows: ["'0001'", "'0002'"] },
+  { shape: "a file name", key: "name text primary key", rows: ["'0001_orders.sql'", "'0002_refunds.sql'"] },
+])("fills an empty database from files that record themselves with $shape", async ({ key, rows }: { readonly key: string; readonly rows: readonly string[] }): Promise<void> => {
+  const column: string = key.split(" ")[0] ?? "";
+  const files: readonly MigrationFile[] = ORDER_FILES.map(({ fileName, contents }: MigrationFile, index: number): MigrationFile => ({
+    fileName,
+    contents: `${index === 0 ? `create table if not exists schema_migrations (${key}, ${APPLIED_AT});\n` : ""}${contents}
+insert into schema_migrations (${column}) values (${rows[index] ?? ""}) on conflict (${column}) do nothing;\n`,
+  }));
+  const last: MigrationFile = { fileName: "0003_notes.sql", contents: "alter table refunds add column reason text;\n" };
+  expect((await migrate(client, await parseMigrations(files))).applied).toHaveLength(2);
+  const migrations: readonly Migration[] = await parseMigrations([...files, last]);
+  expect(await migrationStatus(client, migrations)).toEqual({ applied: files.map(({ fileName }: MigrationFile): string => fileName), pending: ["0003_notes.sql"], withoutChecksum: [] });
+  expect((await migrate(client, migrations)).applied).toEqual(["0003_notes.sql"]);
+  expect((await client.query("select count(*)::int as n, count(checksum)::int as sums from schema_migrations", [])).rows).toEqual([{ n: 3, sums: 3 }]);
+});
+
 it("says which applied files have no checksum without writing one", async (): Promise<void> => {
   await client.exec(`create table schema_migrations (name text primary key, ${APPLIED_AT}); insert into schema_migrations (name) values ('0001_orders.sql')`);
   const files: readonly Migration[] = await parseMigrations(ORDER_FILES);
   expect((await migrationStatus(client, files)).withoutChecksum).toEqual(["0001_orders.sql"]);
   expect((await client.query("select 1 from information_schema.columns where table_name = 'schema_migrations' and column_name = 'checksum'", [])).rows).toEqual([]);
+});
+
+it("refuses a table whose number counts rows, not migrations", async (): Promise<void> => {
+  await client.exec("create table schema_migrations (id serial primary key, filename text unique); insert into schema_migrations (filename) values ('0002_refunds.sql')");
+  await expect(migrationStatus(client, await parseMigrations(ORDER_FILES))).rejects.toMatchObject({ code: "unknown-table" });
 });
 
 it("refuses a renamed file, and a table it cannot write", async (): Promise<void> => {

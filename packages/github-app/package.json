@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/github-app",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Calls GitHub as a GitHub App over fetch and Web Crypto: takes the key file GitHub hands out, caches scoped installation tokens, pages through lists, says when a rate limit ends, and checks webhook signatures.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

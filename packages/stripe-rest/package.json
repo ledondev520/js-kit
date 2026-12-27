@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/stripe-rest",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The small part of the Stripe v1 API that Workers call over fetch: nested form encoding, a pinned version, idempotency keys, a timeout, paging, typed errors that keep Stripe's text out of logs, and signed webhook events.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

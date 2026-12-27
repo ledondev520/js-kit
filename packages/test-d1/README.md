@@ -66,6 +66,8 @@ Each line is tested on both.
 | `batch()` | One transaction. Two batches that start together never mix |
 | Several statements in one `prepare()` | All run, the last gives the rows, and only the last may take values. `node:sqlite` alone would run the first and skip the rest |
 | `exec()` | Each line is a query of its own, so a statement over two lines is an error |
+| The end of the SQL | Nothing but space may follow the last semicolon. `select 1; -- note` is an error |
+| `"name"` that is no column | Taken for text, as SQLite does unless told otherwise |
 | Foreign keys | Always on. `defer_foreign_keys` works inside a batch |
 | Errors | `D1_ERROR:`, SQLite's own message, then the code, as in `UNIQUE constraint failed: orders.email: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)` |
 | Refused | `BEGIN` and the like, `ATTACH`, temporary tables, every pragma D1 does not list, `sqlite_version()` |
@@ -81,6 +83,9 @@ Use `workerdD1`, or a real D1 database, when a test is about one of these.
 - A pragma that D1 forgets after each transaction, such as `case_sensitive_like`, stays on.
 - The limits on columns, on the length of a `LIKE` pattern, on the depth of an expression, and on row, result and database size are SQLite's own and not D1's.
 - Nothing is slow and nothing fails by chance. A real D1 can time out, be overloaded and lose a connection.
+- Named values such as `:id` are an error here. `workerd` takes them, though D1's documentation offers only `?` and `?1`.
+- Text is cut at a NUL character, because `node:sqlite` reads it that way.
+- `bindSqlite()` leaves it to the `DatabaseSync` you give whether foreign keys are on and what a `"name"` that is no column means.
 - The SQLite version is Node's.
 
 `workerdD1` is not Cloudflare's network either. It has no replicas, no size limits and none of the limits on queries for each request.

@@ -97,7 +97,8 @@ function textLines(notices: readonly Notice[]): readonly string[] {
   for (const { name, version, texts } of notices) {
     for (const { file, text } of texts) {
       const holder: string = `${name} ${version}${file === "" ? "" : ` (${file})`}`;
-      holders.set(text, [...(holders.get(text) ?? []), holder]);
+      const known: readonly string[] = holders.get(text) ?? [];
+      if (!known.includes(holder)) holders.set(text, [...known, holder]);
     }
   }
   return [...holders]
@@ -109,7 +110,8 @@ function textLines(notices: readonly Notice[]): readonly string[] {
 export function renderNotices(document: NoticesDocument): string {
   const { title, intro, sections, overrides = {} }: NoticesDocument = document;
   let unused: Set<string> = new Set<string>(Object.keys(overrides));
-  let everyNotice: Map<string, Notice> = new Map<string, Notice>();
+  // Not by name and version: an npm package and a crate can share both, and each has its own texts.
+  let everyNotice: Notice[] = [];
   let lines: string[] = [title, ...(intro === undefined ? [] : ["", normalText(intro)])];
   for (const { heading, body, entries } of sections) {
     if (entries?.length === 0) throw new Error(`The section "${heading}" found no packages. A build that ships none needs no section.`);
@@ -118,15 +120,15 @@ export function renderNotices(document: NoticesDocument): string {
       unused.delete(key);
       return noticeOf(entry, Object.hasOwn(overrides, key) ? overrides[key] : undefined);
     });
-    for (const notice of notices) everyNotice.set(versionKey(notice), notice);
+    everyNotice.push(...notices);
     lines.push("", heading, "-".repeat(heading.length), ...(body === undefined ? [] : ["", normalText(body)]));
     if (notices.length > 0) lines.push("", ...listLines(notices));
   }
-  if (everyNotice.size === 0) throw new Error("The notices list no package at all, so there is nothing to write or check.");
+  if (everyNotice.length === 0) throw new Error("The notices list no package at all, so there is nothing to write or check.");
   if (unused.size > 0) throw new Error(`These overrides match no package that ships: ${[...unused].join(", ")}. Remove or update them.`);
-  const all: readonly Notice[] = [...everyNotice.values()].sort(comparePackages);
-  const missing: readonly string[] = all.filter(({ texts }: Notice): boolean => texts.length === 0).map(versionKey);
-  if (missing.length > 0) throw new MissingLicenceError(missing);
+  const all: readonly Notice[] = everyNotice.sort(comparePackages);
+  const missing: ReadonlySet<string> = new Set(all.filter(({ texts }: Notice): boolean => texts.length === 0).map(versionKey));
+  if (missing.size > 0) throw new MissingLicenceError([...missing]);
   lines.push("", "Licence texts", "-------------", ...textLines(all));
   return `${lines.join("\n")}\n`;
 }

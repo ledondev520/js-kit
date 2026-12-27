@@ -343,7 +343,8 @@ export function createGitHubApp(options: GitHubAppOptions): GitHubApp {
     }
 
     async function graphql(query: string, variables: GitHubObject = {}): Promise<GraphqlAnswer> {
-      const isWrite: boolean = /(^|\n)\s*mutation\b/.test(query);
+      // Too wide on purpose: the word in a comment costs a second look, and a missed mutation is sent twice.
+      const isWrite: boolean = /\bmutation\b/.test(query);
       const details: Call = { method: "POST", path: "/graphql", body: { query, variables }, isWrite };
       const { data, headers }: GitHubAnswer = await call(details, apiUrl(baseUrl, details.path).href);
       if (!isObject(data)) throw failure(details, "unreadable-response");

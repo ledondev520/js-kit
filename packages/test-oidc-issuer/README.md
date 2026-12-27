@@ -61,7 +61,7 @@ These options go in `signIn(url, { idToken, accessToken })`, or in `idToken(...)
 | `signIn(url, options?)`, `deny(url, error?)` | The callback URL after a yes, or after a no |
 | `rotateKey({ keepPrevious? })` | A new signing key. The JWKS drops the old one unless told to keep it |
 | `revokeAccess()` | Ends every access token, so userinfo answers 401. The sign-out endpoint does it too |
-| `replace(endpoint, answer)`, `restore(endpoint)` | Answers `discovery`, `jwks`, `token` or another endpoint your way: a 502, bad JSON, a changed document. Throw to act like a dead network |
+| `replace(endpoint, answer)`, `restore(endpoint)` | Answers `discovery`, `jwks`, `token` or another endpoint your way: a 502, bad JSON, a changed document. Throw to act like a dead network. An answer that never comes ends when the caller's `AbortSignal` does, as with `fetch` |
 | `requests` | Every request so far, with its endpoint and whether a timeout signal was passed |
 
 | Option | Default |

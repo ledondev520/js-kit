@@ -141,11 +141,32 @@ function isInTransaction(database: SqliteDatabase): boolean {
   return false;
 }
 
-function refuseBrokenReferences(database: SqliteDatabase): void {
-  const broken: unknown = database.prepare("pragma foreign_key_check").all()[0];
-  if (broken === undefined) return;
-  const table: string = typeof broken === "object" && broken !== null && "table" in broken ? String(broken.table) : "a table";
-  throw new SchemaError("broken-references", `The schema steps left rows in ${table} that point at rows that are not there`);
+/** How many rows of each table point at a row that is not there. */
+function brokenReferences(database: SqliteDatabase): ReadonlyMap<string, number> {
+  let counts: Map<string, number> = new Map();
+  for (const row of database.prepare("pragma foreign_key_check").all()) {
+    const table: string = typeof row === "object" && row !== null && "table" in row ? String(row.table) : "a table";
+    counts.set(table, (counts.get(table) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** The rows that were broken before the steps. A schema that cannot be checked yet may be what a step repairs. */
+function brokenAlready(database: SqliteDatabase): ReadonlyMap<string, number> {
+  try {
+    return brokenReferences(database);
+  } catch {
+    return new Map();
+  }
+}
+
+/** A row that was broken before the climb stays as it is: the steps did not do it, and a refusal would lock its owner out for good. */
+function refuseNewBrokenReferences(database: SqliteDatabase, before: ReadonlyMap<string, number>): void {
+  for (const [table, count] of brokenReferences(database)) {
+    if (count > (before.get(table) ?? 0)) {
+      throw new SchemaError("broken-references", `The schema steps left rows in ${table} that point at rows that are not there`);
+    }
+  }
 }
 
 function climbLocked<Database extends SqliteDatabase>(database: Database, ladder: Ladder<Database>): Climb {
@@ -153,8 +174,9 @@ function climbLocked<Database extends SqliteDatabase>(database: Database, ladder
   const state: SchemaState = inspectSchema(database, ladder);
   const newest: number = ladder.steps.length;
   if (state.kind === "current") return { from: newest, to: newest };
+  const brokenBefore: ReadonlyMap<string, number> = brokenAlready(database);
   ladder.steps.slice(state.version).forEach((step: Step<Database>, index: number): void => runStep(database, step, state.version + index + 1));
-  refuseBrokenReferences(database);
+  refuseNewBrokenReferences(database, brokenBefore);
   database.exec(`pragma user_version = ${String(newest)}`);
   if (ladder.applicationId !== undefined) database.exec(`pragma application_id = ${String(ladder.applicationId)}`);
   return { from: state.version, to: newest };

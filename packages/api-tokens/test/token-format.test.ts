@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTokenFormat, tokenState, type MintedToken, type TokenFormat, type TokenFormatOptions } from "../src/index.js";
 
 const SECRET: string = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
@@ -115,13 +115,23 @@ describe("token formats", (): void => {
     ["an empty prefix", { prefix: "" }],
     ["an empty list of kinds", { prefix: "acme", kinds: [] }],
     ["a kind with a bar", { prefix: "acme", kinds: ["a|b"] }],
-    ["a short pepper", { prefix: "acme", pepper: "short" }],
   ])("refuses %s", (_name: string, options: TokenFormatOptions): void => {
     expect((): TokenFormat => createTokenFormat(options)).toThrow();
+  });
+
+  it("refuses a pepper under 32 characters before any token is read, and says what a new one does", (): void => {
+    expect((): TokenFormat => createTokenFormat({ prefix: "acme", pepper: "p".repeat(31) })).toThrow(
+      /at least 32 characters\. A new one ends every token stored under the old one/,
+    );
+    expect(createTokenFormat({ prefix: "acme", pepper: "p".repeat(32) }).hasPrefix("acme_")).toBe(true);
   });
 });
 
 describe("tokenState", (): void => {
+  afterEach((): void => {
+    vi.unstubAllEnvs();
+  });
+
   const now: Date = new Date("2026-06-01T12:00:00.000Z");
 
   it.each([
@@ -133,6 +143,13 @@ describe("tokenState", (): void => {
     ["revoked", "2020-01-01T00:00:00Z", "2026-01-01T00:00:00Z"],
   ])("is %s for expiry %s and revocation %s", (state: string, expiresAt: Date | string | null, revokedAt: string | null): void => {
     expect(tokenState({ expiresAt, revokedAt }, now)).toBe(state);
+  });
+
+  it.each(["2026-06-01 12:00:00", "2026-06-01T12:00:00", "2026-06-01 11:59:59.999"])("reads %s, which names no zone, as UTC on every machine", (expiresAt: string): void => {
+    vi.stubEnv("TZ", "America/Chicago");
+    expect(tokenState({ expiresAt, revokedAt: null }, now)).toBe("expired");
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    expect(tokenState({ expiresAt, revokedAt: null }, new Date("2026-06-01T11:59:59.000Z"))).toBe("active");
   });
 
   it("throws for an expiry that is not a time, which would otherwise never come", (): void => {

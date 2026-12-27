@@ -76,6 +76,7 @@ describe("seal", (): void => {
 
   it("refuses an expiry that is not a date", async (): Promise<void> => {
     await expect(sealer.seal("secret", { purpose: PURPOSE, expiresAt: new Date("soon") })).rejects.toThrow("expiresAt");
+    await expect(sealer.seal("secret", { purpose: PURPOSE, expiresAt: new Date(8.64e15) })).rejects.toThrow("leave it out");
   });
 });
 
@@ -97,7 +98,21 @@ describe("changing the key", (): void => {
   });
 });
 
+describe("a purpose from an untyped row", (): void => {
+  it.each([null, 7])("is refused when the owner is %s, instead of meaning the same for every row", async (owner: unknown): Promise<void> => {
+    // @ts-expect-error A database row is often untyped, and gives this at run time.
+    const purpose: Purpose = ["calendar_grant.refresh_token", owner];
+    await expect(sealer.seal("secret", { purpose })).rejects.toThrow("every part must be text");
+    await expect(sealer.open(await sealer.seal("secret", { purpose: PURPOSE }), purpose)).rejects.toThrow("every part must be text");
+  });
+});
+
 describe("expiry", (): void => {
+  it("can be as late as the format holds", async (): Promise<void> => {
+    const sealed: string = await sealer.seal("secret", { purpose: PURPOSE, expiresAt: new Date(999_999_999_999_000) });
+    expect((await sealer.open(sealed, PURPOSE)).kind).toBe("opened");
+  });
+
   it("follows the clock it is given, to the second", async (): Promise<void> => {
     let now: Date = NOW;
     const timed: Sealer = createSealer({ keys: SHARED_CASES.keys, currentKeyId: "2026-a", now: (): Date => now });

@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/test-d1",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A Cloudflare D1 binding for tests with a folder of migrations in it: a fast one over node:sqlite and a true one in workerd through Miniflare, held to the same behaviour by one suite.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/live-site-check",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "After a deploy, prove that the live address serves this build: its commit, pages, headers, redirects, assets and real 404s, with no stale cache and no private text. It waits for a deploy, and always stops.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

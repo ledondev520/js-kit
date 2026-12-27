@@ -67,6 +67,13 @@ function start(command: string, args: readonly string[], options: RunOptions): C
   });
 }
 
+/** Why the system refused to start a file for what the file is: not executable, or a `#!` line that names nothing. */
+export function refusedFile(error: unknown): "EACCES" | "ENOENT" | undefined {
+  const cause: unknown = error instanceof Error ? error.cause : undefined;
+  const code: unknown = cause instanceof Error && "code" in cause ? cause.code : undefined;
+  return code === "EACCES" || code === "ENOENT" ? code : undefined;
+}
+
 function stopProcess(child: ChildProcess): void {
   if (child.pid === undefined) return;
   if (process.platform === "win32") {

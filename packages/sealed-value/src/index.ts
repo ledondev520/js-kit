@@ -16,6 +16,7 @@ const VERSION: "sv1" = "sv1";
 // Never changes within a version: it keeps this key apart from anything else derived from the same secret.
 const KEY_INFO: string = "sealed-value v1";
 const NO_EXPIRY: "-" = "-";
+const LATEST_EXPIRY_SECONDS: number = 999_999_999_999;
 const KEY_ID: RegExp = /^[A-Za-z0-9_-]{1,64}$/;
 const SEALED: RegExp = /^sv1\.([A-Za-z0-9_-]{1,64})\.(-|[1-9][0-9]{0,11})\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22,})$/;
 
@@ -86,8 +87,9 @@ function parseKeys(keys: Readonly<Record<string, string>>): ReadonlyMap<string, 
 }
 
 function parsePurpose(purpose: Purpose): Purpose {
-  if (purpose.length === 0 || purpose.some((part: string): boolean => part === "")) {
-    throw new Error("A purpose needs at least one part, and no part may be empty");
+  // A row's id is often untyped. One that is missing would seal every such row for the same purpose.
+  if (purpose.length === 0 || purpose.some((part: unknown): boolean => typeof part !== "string" || part === "")) {
+    throw new Error("A purpose needs at least one part, every part must be text, and no part may be empty");
   }
   return purpose;
 }
@@ -97,8 +99,9 @@ function parseExpiry(expiresAt: Date | undefined): string {
     return NO_EXPIRY;
   }
   const seconds: number = Math.floor(expiresAt.getTime() / 1000);
-  if (!Number.isSafeInteger(seconds) || seconds < 1) {
-    throw new Error("expiresAt is not a usable date");
+  // SEALED reads 12 digits. A date past them would be sealed and then never open again.
+  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > LATEST_EXPIRY_SECONDS) {
+    throw new Error("expiresAt is not a usable date; leave it out for a value that never expires");
   }
   return String(seconds);
 }

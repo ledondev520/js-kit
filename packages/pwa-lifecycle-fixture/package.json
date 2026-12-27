@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/pwa-lifecycle-fixture",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A small server that serves version A of an installable web app and then version B, with switches for a broken file, a wrong answer and a cut connection, plus Playwright helpers to test updates, offline use and stale caches.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

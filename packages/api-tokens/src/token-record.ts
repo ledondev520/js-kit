@@ -22,9 +22,15 @@ export type TokenTimes = {
   readonly revokedAt: Date | string | null;
 };
 
-/** Reads a stored time. Throws when it is not one, because comparing with an invalid date is always false. */
+// What SQLite's datetime('now') and a Postgres `timestamp` give: a time in UTC that does not say so.
+const TIME_WITHOUT_ZONE: RegExp = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
+
+/**
+ * Reads a stored time. One without a zone is UTC, where `new Date` would take the machine's own zone and let a token
+ * live hours longer. Throws when it is not a time, because comparing with an invalid date is always false.
+ */
 export function parseTime(value: Date | string, column: string): Date {
-  const time: Date = new Date(value);
+  const time: Date = new Date(typeof value === "string" ? value.replace(TIME_WITHOUT_ZONE, "$1T$2Z") : value);
   if (Number.isNaN(time.getTime())) {
     throw new Error(`${column} does not hold a time`);
   }

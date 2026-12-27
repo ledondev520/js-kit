@@ -50,6 +50,13 @@ it("gives every call its own database, and shows the one underneath", async (): 
   await two.close();
 });
 
+it("gives the real reason when the statement itself rolled back", async (): Promise<void> => {
+  const opened: SqliteTestD1 = await sqliteD1({ sql: "create table t (id integer primary key); insert into t values (1)" });
+  await expect(opened.d1.prepare("insert or rollback into t values (1)").run()).rejects.toThrow("UNIQUE constraint failed: t.id");
+  expect(await opened.d1.prepare("select count(*) as n from t").first("n")).toBe(1);
+  await opened.close();
+});
+
 it("binds a database that is already there", async (): Promise<void> => {
   const one: SqliteTestD1 = await sqliteD1({ sql: "create table t (id integer); insert into t values (4)" });
   const copy: string = join(folder, "copy.sqlite");

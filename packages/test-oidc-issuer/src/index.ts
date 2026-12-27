@@ -148,6 +148,17 @@ function redirect(url: URL): Response {
   return new Response(null, { status: 302, headers: { location: url.href } });
 }
 
+/** The answer, or the signal's reason as soon as it aborts. A real `fetch` does not go on waiting then either. */
+function untilAborted(answer: Promise<Response>, signal: AbortSignal): Promise<Response> {
+  return new Promise((resolve: (response: Response) => void, reject: (reason: unknown) => void): void => {
+    if (signal.aborted) {
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", (): void => reject(signal.reason), { once: true });
+    answer.then(resolve, reject);
+  });
+}
+
 /** Both halves of client_secret_basic are form-encoded before they are joined (RFC 6749, section 2.3.1). */
 function readBasicCredentials(authorization: string | null): readonly [string, string] | undefined {
   const encoded: string | undefined = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(authorization ?? "")?.[1];
@@ -485,7 +496,9 @@ export async function createTestIssuer(options: TestIssuerOptions = {}): Promise
         return new Response("Not found", { status: 404 });
       }
       const usual: () => Promise<Response> = async (): Promise<Response> => answerAsUsual(endpoint, request);
-      return answers.get(endpoint)?.(request, usual) ?? usual();
+      const replaced: EndpointAnswer = answers.get(endpoint) ?? usual;
+      // In an async function, so that an answer that throws at once rejects as well.
+      return untilAborted((async (): Promise<Response> => replaced(request, usual))(), request.signal);
     };
   }
 

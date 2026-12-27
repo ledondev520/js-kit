@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { type AddressInfo, connect, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -25,7 +25,7 @@ export type Cut = {
 export class TestHost {
   readonly folder: string;
   readonly home: string;
-  /** Has a space in it, like some disks do. */
+  /** Has a space in it, like some disks do, and is reached through a link, as /tmp and every temporary folder on a Mac are. */
   readonly root: string;
   private readonly sshd: ChildProcess;
   private readonly line: Server;
@@ -49,7 +49,8 @@ export class TestHost {
   static async start(): Promise<TestHost> {
     const folder: string = mkdtempSync(path.join(tmpdir(), 'host-run-test-'));
     const home: string = path.join(folder, 'home');
-    mkdirSync(home);
+    mkdirSync(path.join(home, 'disk'), { recursive: true });
+    symlinkSync('disk', path.join(home, 'big disk'));
     const keygen: (name: string) => Buffer = (name: string): Buffer =>
       execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'test', '-f', path.join(folder, name)]);
     keygen('host_key');

@@ -178,5 +178,11 @@ export async function fetchedSource(fetcher: Fetcher, url: string): Promise<Byte
       const isWhole: boolean = span.start === 0 && span.end === size - 1;
       return isWhole ? whole : withKnownLength(sliceStream(whole, span), span.end - span.start + 1);
     },
+    discard(): void {
+      // An unread body holds its connection open. One that was counted has ended, and then this does nothing.
+      body.cancel().catch((): void => {
+        // The connection is gone, which is all this was for.
+      });
+    },
   };
 }

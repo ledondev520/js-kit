@@ -194,6 +194,7 @@ describe("a failure", (): void => {
     ["fail/permission", "permission", 403, false, false],
     ["fail/nothing", "not-found", 404, false, false],
     ["fail/conflict", "conflict", 409, true, true],
+    ["fail/still-running", "conflict", 409, true, true],
     ["fail/busy", "rate-limit", 429, true, false],
     ["fail/final", "api", 500, false, true],
     ["fail/gateway", "api", 502, true, true],

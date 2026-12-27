@@ -81,7 +81,7 @@ Exit codes: 0 done, 1 refused or failed, 2 wrong usage.
 | `migrationStatus(client, migrations, { table })` | `{ applied, pending, withoutChecksum }`. Changes nothing |
 | `baseline(client, migrations, { through, table })` | Records files without running them |
 | `fromPg(client)` | A connected `pg` or Neon client. Refuses a pool, which could switch connections between statements |
-| `withPoolClient(pool, work)` | One client from a `pg` or Neon pool for the whole run |
+| `withPoolClient(pool, work)` | One client from a `pg` or Neon pool for the whole run. Its connection is closed afterwards, since a migration can leave a role or a setting on it |
 | `fromPglite(database)` | A PGlite database |
 | `parseMigrations(files)` | The same checks for `{ fileName, contents }` pairs built into a bundle, where there is no folder |
 | `loadMigrations(folder, { ignore })` | From `/folder`. Reads a folder, so it needs Node |
@@ -100,7 +100,8 @@ It looks at the columns and at the rows, and writes new rows the same way.
 | `version`, integer | `1` | `checksum`, `sha256` or none |
 
 - When the table has no checksum column, `up` adds one named `checksum` that may be empty, and fills it from the files as they are now. An older runner can still write to the table. `status` lists these files as `no checksum` before that.
-- When the first migration makes the table itself, that table is used.
+- When the first migration makes the table itself, that table is used. A file may also end with its own `insert into schema_migrations`: its row is kept and gets the checksum.
+- A table whose only key is a number called `id` is refused: such a number counts rows and says nothing about files.
 - When there is no such table, it makes `(name, checksum, applied_at)`.
 
 A database that has tables but no record table is refused, because its files ran some other way. Look at which files it already has, then:
@@ -120,7 +121,7 @@ Use `--through none` to start beside tables that belong to something else.
 - A file goes to Postgres whole, so function bodies, strings and comments may hold semicolons.
 - One `BEGIN;` and `COMMIT;` around a whole file is taken off. Any other transaction statement is refused before anything runs.
 - A `-- migrate: no-transaction` file runs one statement at a time. After a crash it starts again from its first statement, so every statement must be safe to repeat. For concurrent indexes that is checked: `IF NOT EXISTS` and `IF EXISTS` are required, and a half-built index left by an earlier try is dropped and built again.
-- A migration that changes `search_path` changes it for itself only.
+- A migration that changes `search_path` changes it for itself only. After the run the connection has the one it came with.
 - Two files with one number, a `.sql` file with no number, an empty file and an empty folder are refused.
 
 ## Limits

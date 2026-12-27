@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/run-receipt",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "One JSON record of a run and a checker for it: the commit, whether the tree had changes and which, tool versions, and every input and output with its SHA-256.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

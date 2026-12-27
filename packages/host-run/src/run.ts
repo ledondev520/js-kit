@@ -154,6 +154,8 @@ async function start(request: RunRequest, isDetached: boolean): Promise<StartedR
   if (request.command.length === 0) throw new HostRunError('usage', 'there is no command to run');
   const wrongName: string | undefined = Object.keys(request.env ?? {}).find((name: string): boolean => !ENVIRONMENT_NAME.test(name));
   if (wrongName !== undefined) throw new HostRunError('usage', `not a variable name: ${wrongName}`);
+  // The host puts its own programs and the list's folders on PATH, so a PATH from here would be dropped.
+  if (Object.hasOwn(request.env ?? {}, 'PATH')) throw new HostRunError('usage', "PATH cannot be set for a run; put its folders under path in the host list, or set it in the command");
   if ((request.graceSeconds ?? DEFAULT_GRACE_SECONDS) < LEAST_GRACE_SECONDS) {
     throw new HostRunError('usage', `the grace must be at least ${LEAST_GRACE_SECONDS} seconds`);
   }

@@ -86,7 +86,7 @@ npx npm-tarball-check --public --out packed && npm publish ./packed/my-tool-1.4.
 - `.env` files, `.npmrc`, `.dev.vars`, private keys, `.DS_Store`, `.git` and tarballs are refused, unless `--allow` names that very file.
 - Export conditions meant for a package's own build, such as `source`, are not followed.
 - Settings an outer npm hands down do not reach the check. Under `npm publish --dry-run`, for one, a plain `npm pack` writes no file.
-- Commands run through the link npm made, with an empty home folder.
+- Commands run through the link npm made, with an empty home folder. A JavaScript file without a `#!` line is an error on every system, because none would start it with Node.
 
 ## Limits
 

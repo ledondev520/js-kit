@@ -142,6 +142,7 @@ describe("which requests may be sent twice", (): void => {
       },
     };
     await expect(retryFetch("not a url", {}, options)).rejects.toThrow(TypeError);
+    await expect(retryFetch("htps://127.0.0.1:1/", {}, options)).rejects.toThrow(TypeError);
     await expect(retryFetch("http://127.0.0.1:1/", { headers: { "bad name": "x" } }, options)).rejects.toThrow(TypeError);
     expect(notices).toEqual([]);
   });
@@ -260,6 +261,19 @@ describe("what the caller can add", (): void => {
       },
     });
     expect(await forced.text()).toBe("ok");
+  });
+
+  it("goes on when a callback copied the response and did not read the copy", async (): Promise<void> => {
+    const server: ScriptedServer = await serverWith({ status: 503, body: "busy" }, { status: 503, body: "busy" }, OK);
+    let copies: Response[] = [];
+    function keepCopy(outcome: RetryOutcome): undefined {
+      if (outcome.kind === "response") {
+        copies.push(outcome.response.clone());
+      }
+    }
+    const response: Response = await retryFetch(server.url, {}, { ...FAST, retryIf: keepCopy });
+    expect(await response.text()).toBe("ok");
+    expect(await Promise.all(copies.map((copy: Response): Promise<string> => copy.text()))).toEqual(["busy", "busy", "ok"]);
   });
 
   it("tells onRetry about every wait", async (): Promise<void> => {

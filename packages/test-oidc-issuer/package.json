@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/test-oidc-issuer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "An OpenID Connect provider for tests, behind a fetch function or on a local port: discovery, JWKS, the code flow with PKCE and client secrets checked, and userinfo. A test can ask for a wrong audience, an expired token, a stranger's signature or a rotated key.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

@@ -103,6 +103,15 @@ describe("publishing version b", (): void => {
     expect(counter.loads()).toBe(before + 1);
   });
 
+  it("still waits when the browser found it first, on a reload", async (): Promise<void> => {
+    await openControlled(page, site.origin);
+    await site.publish("b");
+    await page.reload();
+    // Chromium looks a second or more after the page has loaded.
+    await expect.poll(async (): Promise<boolean> => (await readWorker(page)).isWaiting, { timeout: 15_000 }).toBe(true);
+    expect(await checkForUpdate(page)).toBe("waiting");
+  });
+
   it("leaves a second tab on its version until it is told", async (): Promise<void> => {
     await openControlled(page, site.origin);
     const second: Page = await context.newPage();

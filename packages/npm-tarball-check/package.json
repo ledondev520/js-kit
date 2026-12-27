@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/npm-tarball-check",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pack an npm package, install the tarball in an empty project, and check what a user gets: its files, every export at run time and to the type checker, and its commands. Works the same with npm 10, 11 and 12.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

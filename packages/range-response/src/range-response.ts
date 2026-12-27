@@ -14,6 +14,8 @@ export interface ByteSource {
    * when the bytes are no longer the ones that `size` and `etag` describe.
    */
   read(span: ByteSpan, signal: AbortSignal | undefined): BodyInit | Promise<BodyInit>;
+  /** Called when the answer needs no bytes, for a source that already has something open. */
+  discard?(): void;
 }
 
 /** What is read of a request. A `Request` has it all. */
@@ -36,6 +38,17 @@ export class SourceChangedError extends Error {
     super("The bytes changed while they were being read", options);
   }
 }
+
+/** A fetched response brings its own: the length of the whole, and how its connection was run. */
+const NOT_PASSED_ON: readonly string[] = [
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "trailer",
+  "upgrade",
+];
 
 function wholeSeconds(time: Date): number {
   return Math.floor(time.getTime() / 1000);
@@ -75,10 +88,13 @@ function isSameVersion(ifRange: string | null, source: ByteSource): boolean {
 function answerHeaders(source: ByteSource, options: RangeResponseOptions): Headers {
   let headers: Headers = new Headers({ "content-type": "application/octet-stream" });
   for (const given of [source.headers, new Headers(options.headers)]) {
-    given?.forEach((value: string, name: string): void => headers.set(name, value));
+    given?.forEach((_: string, name: string): void => headers.delete(name));
+    // Set-Cookie comes by once for each cookie, so it is added and not set.
+    given?.forEach((value: string, name: string): void => headers.append(name, value));
   }
-  // A fetched response brings its own, which is right for a whole 200 and nothing else.
-  headers.delete("content-length");
+  for (const name of NOT_PASSED_ON) {
+    headers.delete(name);
+  }
   headers.set("accept-ranges", "bytes");
   if (source.etag !== undefined) {
     headers.set("etag", source.etag);
@@ -102,14 +118,11 @@ function refusal(status: number, given: Headers, extra: Readonly<Record<string, 
   return new Response(null, { status, headers });
 }
 
-/**
- * Answers a GET or HEAD for `source`: 200 with everything, 206 with the span that was asked for, 304 when the client's
- * copy is still good, 416 when the span is past the end, 405 for another method. Only the span is read.
- */
-export async function rangeResponse(
+async function answerTo(
   request: RangeRequest,
   source: ByteSource,
-  options: RangeResponseOptions = {},
+  options: RangeResponseOptions,
+  read: ByteSource["read"],
 ): Promise<Response> {
   let headers: Headers = answerHeaders(source, options);
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -140,7 +153,7 @@ export async function rangeResponse(
     return new Response(null, { headers });
   }
   try {
-    const body: BodyInit = await source.read(range ?? { start: 0, end: source.size - 1 }, request.signal);
+    const body: BodyInit = await read(range ?? { start: 0, end: source.size - 1 }, request.signal);
     return new Response(body, { status: range === undefined ? 200 : 206, headers });
   } catch (error: unknown) {
     if (error instanceof SourceChangedError) {
@@ -148,4 +161,25 @@ export async function rangeResponse(
     }
     throw error;
   }
+}
+
+/**
+ * Answers a GET or HEAD for `source`: 200 with everything, 206 with the span that was asked for, 304 when the client's
+ * copy is still good, 416 when the span is past the end, 405 for another method. Only the span is read.
+ */
+export async function rangeResponse(
+  request: RangeRequest,
+  source: ByteSource,
+  options: RangeResponseOptions = {},
+): Promise<Response> {
+  let isRead: boolean = false;
+  function read(span: ByteSpan, signal: AbortSignal | undefined): BodyInit | Promise<BodyInit> {
+    isRead = true;
+    return source.read(span, signal);
+  }
+  const response: Response = await answerTo(request, source, options, read);
+  if (!isRead) {
+    source.discard?.();
+  }
+  return response;
 }

@@ -86,6 +86,15 @@ describe("over HTTP, with openid-client", (): void => {
     expect(location.searchParams.has("code")).toBe(false);
   });
 
+  it("does not keep its port when the path cannot be part of an issuer", async (): Promise<void> => {
+    served = await serveTestIssuer();
+    const port: number = Number(new URL(served.issuer.issuer).port);
+    await served.close();
+    served = undefined;
+    for (const path of ["/api/", "api"]) await expect(serveTestIssuer({ port, path })).rejects.toThrow();
+    served = await serveTestIssuer({ port });
+  });
+
   it("breaks the connection when a replaced answer throws, and frees its port when it closes", async (): Promise<void> => {
     served = await serveTestIssuer();
     const jwks: string = `${served.issuer.issuer}/jwks`;

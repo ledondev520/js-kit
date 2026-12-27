@@ -1,14 +1,15 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { neon, neonConfig } from "@neondatabase/serverless";
 import type { NeonQueryFunction } from "@neondatabase/serverless";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { assertTestDatabase, neonFetch, sqlFolder, startTestPostgres } from "../src/index.js";
+import { findPostgres } from "../src/server-engine.js";
 import type { NeonFetch, TestDatabase, TestPostgres, TestPostgresOptions } from "../src/index.js";
 
 const FIRST: string = `create table orders (id serial primary key, cents bigint not null, note text);
@@ -151,6 +152,22 @@ async function untilRefused(url: string): Promise<void> {
   }
   throw new Error("The server is still there");
 }
+
+it("says at once why the server did not start", async (): Promise<void> => {
+  const programs: string = join(folder, "broken-postgres");
+  mkdirSync(programs);
+  chmodSync(folder, 0o755);
+  writeFileSync(join(programs, "initdb"), `#!/bin/sh\nexec "${String(findPostgres())}/initdb" "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(programs, "postgres"), '#!/bin/sh\necho "FATAL:  configuration file contains errors" >&2\nexit 1\n', { mode: 0o755 });
+  vi.stubEnv("PG_BIN", programs);
+  try {
+    const started: number = Date.now();
+    await expect(startTestPostgres({ engine: "server" })).rejects.toThrow("did not start: FATAL:  configuration file contains errors");
+    expect(Date.now() - started).toBeLessThan(15_000);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 describe("a server whose tests ended without stop", (): void => {
   it.each([{ how: "killed" }, { how: "leave" }])("is stopped when they were $how", async ({ how }: { readonly how: string }): Promise<void> => {

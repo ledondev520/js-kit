@@ -80,6 +80,14 @@ describe("comparing", (): void => {
     expect((await compareFolders({ current, baselines, threshold: 0.1 })).passed).toBe(true);
   });
 
+  it("names a difference too small to count, and never calls the picture the same", async (): Promise<void> => {
+    await put(baselines, "page.png", draw(60, 40, [[0, 0, 60, 40, [240, 240, 240]]]));
+    await put(current, "page.png", draw(60, 40, [[0, 0, 60, 40, [238, 238, 238]]]));
+    const result: PictureComparison = await compareFolders({ current, baselines });
+    expect(result).toEqual({ passed: true, pictures: [{ kind: "tolerated", name: "page.png", changedPixels: 0, edgePixels: 0, closePixels: 2400 }] });
+    expect(formatComparison(result)).toContain("not counted  page.png: 2400 px differ, all by less than the threshold");
+  });
+
   it("names a difference it took for the soft edge of a shape", async (): Promise<void> => {
     const panels: (between: number) => Buffer = (between: number): Buffer => draw(60, 40, [[0, 0, 30, 40, WHITE], [31, 0, 29, 40, BLACK], [30, 0, 1, 40, [between, between, between]]]);
     await put(baselines, "edge.png", panels(120));

@@ -127,7 +127,12 @@ export async function sendRange(
     source,
     options,
   );
-  response.writeHead(answer.status, Object.fromEntries(answer.headers));
+  const cookies: readonly string[] = answer.headers.getSetCookie();
+  response.writeHead(answer.status, {
+    ...Object.fromEntries(answer.headers),
+    // A record has room for one Set-Cookie, and each cookie needs a line of its own.
+    ...(cookies.length === 0 ? {} : { "set-cookie": [...cookies] }),
+  });
   if (answer.body === null) {
     response.end();
     return;

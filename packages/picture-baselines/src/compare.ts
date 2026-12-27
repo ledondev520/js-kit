@@ -9,13 +9,15 @@ export type PixelArea = { readonly left: number; readonly top: number; readonly 
 
 /** Every pixel is the same. */
 export type SamePicture = { readonly kind: "same"; readonly name: string };
-/** Something differs, but less than the limit, or only in the soft edge of a letter or a curve. */
+/** Something differs, but less than the limit, only in the soft edge of a letter or a curve, or too little to count. */
 export type ToleratedPicture = {
   readonly kind: "tolerated";
   readonly name: string;
   readonly changedPixels: number;
   /** Pixels taken for the soft edge of a shape, which are never counted as changed. */
   readonly edgePixels: number;
+  /** Pixels whose color moved, but by less than the threshold. */
+  readonly closePixels: number;
 };
 export type ChangedPicture = {
   readonly kind: "changed";
@@ -88,6 +90,17 @@ function areaOf(mask: Uint8Array, width: number): PixelArea {
   return { left, top, right, bottom };
 }
 
+/** How many pixels are not exactly the same. A pixel that is fully transparent in both has no color to differ in. */
+function countUnequal(was: Picture, now: Picture): number {
+  let count: number = 0;
+  for (let at: number = 0; at < was.data.length; at += BYTES_PER_PIXEL) {
+    const isInvisible: boolean = was.data[at + 3] === 0 && now.data[at + 3] === 0;
+    const isEqual: boolean = [0, 1, 2, 3].every((channel: number): boolean => was.data[at + channel] === now.data[at + channel]);
+    if (!isEqual && !isInvisible) count += 1;
+  }
+  return count;
+}
+
 async function writeDiff(file: string, was: Picture, now: Picture, threshold: number): Promise<void> {
   let png: PNG = new PNG({ width: was.width, height: was.height });
   let drawn: Uint8Array = new Uint8Array(was.data.length);
@@ -130,8 +143,10 @@ async function comparePicture(name: string, options: CompareOptions): Promise<Pi
     if (diffFile !== null) await writeDiff(diffFile, was, now, threshold);
     return { kind: "changed", name, changedPixels, ratio, area: areaOf(mask, was.width), diffFile };
   }
+  if (Buffer.compare(was.data, now.data) === 0) return { kind: "same", name };
   const edgePixels: number = pixelmatch(was.data, now.data, null, was.width, was.height, { threshold, includeAA: true }) - changedPixels;
-  return changedPixels + edgePixels === 0 ? { kind: "same", name } : { kind: "tolerated", name, changedPixels, edgePixels };
+  const closePixels: number = Math.max(0, countUnequal(was, now) - changedPixels - edgePixels);
+  return changedPixels + edgePixels + closePixels === 0 ? { kind: "same", name } : { kind: "tolerated", name, changedPixels, edgePixels, closePixels };
 }
 
 /** Compares every PNG below two folders by name. Throws when either folder has none, because nothing would be compared. */

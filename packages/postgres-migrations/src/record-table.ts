@@ -82,10 +82,11 @@ async function readLayout(client: SqlClient, address: TableAddress): Promise<Tab
   const types: ReadonlyMap<string, string> = new Map(rows.map((row: SqlRow): [string, string] => [String(row["name"]), String(row["type"])]));
   const keyColumn: "version" | "name" | "id" | undefined = (["version", "name", "id"] as const).find((name: string): boolean => types.has(name));
   const keyType: string = keyColumn === undefined ? "" : (types.get(keyColumn) ?? "");
-  const isKeyNumeric: boolean = ["integer", "bigint", "smallint"].includes(keyType);
+  // Only a version is a migration's number. A numbered id counts rows, whatever file each row is about.
+  const isKeyNumeric: boolean = keyColumn === "version" && ["integer", "bigint", "smallint"].includes(keyType);
   const isKeyText: boolean = ["text", "character varying"].includes(keyType);
   if (keyColumn === undefined || !(isKeyNumeric || isKeyText)) {
-    throw new MigrationError("unknown-table", `${address.sql} has no version, name or id column that could name a file`);
+    throw new MigrationError("unknown-table", `${address.sql} has no version column, and no name or id column with text, that could name a file`);
   }
   const checksumColumn: "checksum" | "sha256" | undefined = (["checksum", "sha256"] as const).find((name: string): boolean => types.has(name));
   const hasNameColumn: boolean = keyColumn === "version" && types.has("name");
@@ -201,7 +202,10 @@ export async function createTable(client: SqlClient, address: TableAddress): Pro
   await client.exec(`create table ${address.sql} (name text primary key, checksum text not null, applied_at timestamptz not null default now())`);
 }
 
-/** Writes one row in the shape the table has. Makes the table first when the migrations did not. */
+/**
+ * Writes one row in the shape the table has, or completes the row that the file wrote about itself. Makes the table
+ * first when the migrations did not.
+ */
 export async function recordMigration(client: SqlClient, address: TableAddress, migration: Migration, usedForm: KeyForm | undefined): Promise<void> {
   let layout: TableLayout | undefined = await readLayout(client, address);
   if (layout === undefined) {
@@ -215,11 +219,27 @@ export async function recordMigration(client: SqlClient, address: TableAddress, 
   }
   const keyForm: KeyForm = usedForm ?? (layout.hasNameColumn ? "version" : "file");
   const values: Readonly<Record<string, string>> = valuesFor(migration, layout, keyForm);
+  if (await completeRow(client, address, layout, migration)) return;
   const columns: readonly string[] = Object.keys(values);
   await client.query(
     `insert into ${address.sql} (${columns.join(", ")}) values (${columns.map((_: string, index: number): string => `$${String(index + 1)}`).join(", ")})`,
     Object.values(values),
   );
+}
+
+/** Every key a row about this file can have. */
+function keysFor(migration: Migration, layout: TableLayout): readonly string[] {
+  return layout.isKeyNumeric ? [BigInt(migration.version).toString()] : KEY_FORMS.map((form: KeyForm): string => keyOf(migration, form));
+}
+
+/** Some files end with an insert into the record table. Answers whether this one did, and gives its row what that insert left out. */
+async function completeRow(client: SqlClient, address: TableAddress, layout: TableLayout, migration: Migration): Promise<boolean> {
+  const { rows }: { readonly rows: readonly SqlRow[] } = await client.query(
+    `update ${address.sql} set ${layout.checksumColumn ?? "checksum"} = $1${layout.hasNameColumn ? ", name = $3" : ""}
+     where ${layout.keyColumn}::text = any($2::text[]) returning 1 as done`,
+    [migration.checksum, keysFor(migration, layout), ...(layout.hasNameColumn ? [migration.name] : [])],
+  );
+  return rows.length > 0;
 }
 
 /** Gives the rows of an older runner the checksums it did not keep, from the files as they are now. */
@@ -228,12 +248,9 @@ export async function keepChecksums(client: SqlClient, address: TableAddress, st
   if (layout === undefined || state.withoutChecksum.length === 0) return;
   if (layout.checksumColumn === undefined) await client.exec(`alter table ${address.sql} add column checksum text`);
   for (const migration of state.withoutChecksum) {
-    const keys: readonly string[] = layout.isKeyNumeric
-      ? [BigInt(migration.version).toString()]
-      : KEY_FORMS.map((form: KeyForm): string => keyOf(migration, form));
     await client.query(`update ${address.sql} set ${layout.checksumColumn ?? "checksum"} = $1 where ${layout.keyColumn}::text = any($2::text[])`, [
       migration.checksum,
-      keys,
+      keysFor(migration, layout),
     ]);
   }
 }

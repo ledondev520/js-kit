@@ -79,6 +79,12 @@ const CONFIG_KEYS: readonly string[] = [
 ];
 const PAGE_KEYS: readonly string[] = ["path", "status", "type", "redirectsTo", "headers", "contains", "lacks", "sameAs", "checkCache"];
 
+const NESTED_KEYS: Readonly<Record<"build" | "files" | "missing", readonly string[]>> = {
+  build: ["path", "field"],
+  files: ["folder", "include"],
+  missing: ["paths", "contains"],
+};
+
 /** Gives an editor the type of the config. It returns what it was given. */
 export function defineSite(config: SiteConfig): SiteConfig {
   return config;
@@ -91,6 +97,14 @@ function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
 function refuseUnknownKeys(value: object, known: readonly string[], where: string): void {
   const unknown: readonly string[] = Object.keys(value).filter((key: string): boolean => !known.includes(key));
   if (unknown.length > 0) throw new Error(`${where}: unknown ${unknown.join(", ")}. A check under a misspelled name would never run`);
+}
+
+/** Text where a list belongs is read letter by letter, and every page holds a "<". */
+function refuseNoList(value: object, keys: readonly string[], where: string): void {
+  const wrong: string | undefined = Object.entries(value).find(
+    ([key, held]: [string, unknown]): boolean => keys.includes(key) && held !== undefined && !Array.isArray(held),
+  )?.[0];
+  if (wrong !== undefined) throw new Error(`${where}: ${wrong} must be a list. Put it in [ ]`);
 }
 
 /** An address on http or https, without a path, or an Error that says what was given. */
@@ -107,11 +121,22 @@ export function parseConfig(value: unknown, source: string): SiteConfig {
   if (!isObject(value)) throw new Error(`${source} must export an object named site`);
   refuseUnknownKeys(value, CONFIG_KEYS, source);
   if (typeof value["url"] !== "string") throw new Error(`${source}: url must be the site's address`);
+  refuseNoList(value, ["pages", "sitemaps", "linkLists"], source);
+  for (const [key, known] of Object.entries(NESTED_KEYS)) {
+    const nested: unknown = value[key];
+    if (nested === undefined) continue;
+    if (!isObject(nested)) throw new Error(`${source}: ${key} must be an object with ${known.join(" and ")}`);
+    refuseUnknownKeys(nested, known, `${source}, ${key}`);
+  }
+  if (isObject(value["missing"]) && !Array.isArray(value["missing"]["paths"])) throw new Error(`${source}, missing: paths must be a list`);
   // The rest of the shape is the type's job; a config file that wants it checked calls defineSite.
   const config: SiteConfig = value as SiteConfig;
   parseOrigin(config.url);
   if (config.canonicalUrl !== undefined) parseOrigin(config.canonicalUrl);
-  for (const page of config.pages ?? []) refuseUnknownKeys(page, PAGE_KEYS, `${source}, page ${page.path}`);
+  for (const page of config.pages ?? []) {
+    refuseUnknownKeys(page, PAGE_KEYS, `${source}, page ${page.path}`);
+    refuseNoList(page, ["contains", "lacks"], `${source}, page ${page.path}`);
+  }
   const paths: readonly string[] = [
     ...(config.build === undefined ? [] : [config.build.path]),
     ...(config.pages ?? []).map(({ path }: PageCheck): string => path),

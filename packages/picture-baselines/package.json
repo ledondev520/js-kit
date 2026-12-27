@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/picture-baselines",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Compares a folder of PNG pictures with the kept ones: says which changed and where, which are new, missing or another size, draws the difference in red, and accepts new pictures only when told to.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

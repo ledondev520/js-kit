@@ -251,6 +251,18 @@ describe("fetchedSource", (): void => {
     expect([server.fetches, server.pulled, server.isCancelled]).toEqual([1, 2, true]);
   });
 
+  it.each([
+    ["HEAD", {}, 200],
+    ["GET", { "if-none-match": '"v1"' }, 304],
+    ["GET", { range: "bytes=4000-" }, 416],
+    ["POST", {}, 405],
+  ])("lets go of the bytes that %s with %j does not need", async (method: string, headers: object, status: number): Promise<void> => {
+    const server: Upstream = upstream(4000, { "content-length": "4000" });
+    const source: ByteSource | undefined = await fetchedSource(server, newUrl());
+    const response: Response | undefined = source && (await rangeResponse(ask({ ...headers }, method), source));
+    expect([response?.status, server.isCancelled]).toEqual([status, true]);
+  });
+
   it("counts the bytes once for each version when the server does not say", async (): Promise<void> => {
     let server: Upstream = upstream(20, {});
     const url: string = newUrl();

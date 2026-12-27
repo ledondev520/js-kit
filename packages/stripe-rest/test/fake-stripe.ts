@@ -111,6 +111,9 @@ export async function startFakeStripe(): Promise<FakeStripe> {
       case "/v1/fail/conflict":
         send(409, errorBody("invalid_request_error", "idempotency_key_in_use", "There is currently another in-progress request"));
         return;
+      case "/v1/fail/still-running":
+        send(409, errorBody("idempotency_error", "idempotency_key_in_use", "There is currently another in-progress request"));
+        return;
       case "/v1/fail/busy":
         send(429, errorBody("invalid_request_error", "rate_limit", "Too many requests"));
         return;

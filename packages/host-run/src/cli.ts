@@ -156,8 +156,10 @@ function reportEnd(result: RunResult, startedAt: number): number {
 }
 
 const SIGNAL_CODES: Readonly<Record<string, number>> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+/** What a shell shows for a program whose reader has gone, as in `| head`. */
+const CLOSED_OUTPUT_CODE: number = 141;
 
-/** Ctrl-C ends the work with the signal's usual exit code; a second one leaves at once. */
+/** Ctrl-C ends the work with the signal's usual exit code; a second one leaves at once. So does an output nobody reads. */
 async function untilSignal(work: (signal: AbortSignal) => Promise<number>, stopping: string): Promise<number> {
   const controller: AbortController = new AbortController();
   let code: number | undefined;
@@ -169,6 +171,12 @@ async function untilSignal(work: (signal: AbortSignal) => Promise<number>, stopp
       controller.abort(new Error(`stopped by ${name}`));
     });
   }
+  process.stdout.on('error', (error: Error): void => {
+    if (code !== undefined) return;
+    code = CLOSED_OUTPUT_CODE;
+    note(`nobody reads the output any more; ${stopping}`);
+    controller.abort(error);
+  });
   try {
     return await work(controller.signal);
   } catch (error) {
