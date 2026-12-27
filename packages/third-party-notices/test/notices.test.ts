@@ -84,13 +84,15 @@ describe("licence texts", (): void => {
       "NOTICE.txt": "A notice",
       "ThirdPartyNotices.txt": "What it carries",
       "vendor/zlib/COPYING": "zlib licence",
+      "dist/main.js.LICENSE.txt": "what webpack bundled",
+      "dist/main.js.LEGAL.txt": "what esbuild bundled",
       "vendor/copy/LICENSE": "The licence\nin two lines",
       "licenses/MIT.txt": "MIT text",
       "license.js": "code",
       "node_modules/inner/LICENSE": "not this package",
     });
     expect(text).toContain("thing 1.0.0 (LICENSE)\n==============================================================================\n\nThe licence\nin two lines\n\n====");
-    for (const kept of ["A notice", "What it carries", "zlib licence", "MIT text"]) expect(text).toContain(`\n\n${kept}\n`);
+    for (const kept of ["A notice", "What it carries", "zlib licence", "MIT text", "what webpack bundled", "what esbuild bundled"]) expect(text).toContain(`\n\n${kept}\n`);
     for (const left of ["\r", "\uFEFF", "vendor/copy", "license.js", "not this package"]) expect(text).not.toContain(left);
   });
 
@@ -98,9 +100,14 @@ describe("licence texts", (): void => {
     ["an empty licence file", { LICENSE: "\n", "README.md": "MIT" }],
     ["only a vendored one", { LICENSE: "", "vendor/zlib/LICENSE": "zlib" }],
     ["only a notice", { LICENSE: "", NOTICE: "A notice" }],
+    ["only the licences of code it bundled", { LICENSE: "", "index.js.LICENSE.txt": "React" }],
   ])("refuses a package with %s", (_case: string, extra: Files): void => {
     const root: string = createFolder({ ...installedPackage("thing", {}, extra), "package.json": "{}" });
     expect((): unknown => renderNotices(documentOf(installedPackages({ root, names: ["thing"] })))).toThrow(MissingLicenceError);
+  });
+
+  it("knows the licence file of an older package", (): void => {
+    expect(render({ LICENSE: "", "MIT-LICENSE.txt": "Old MIT" })).toContain("Old MIT");
   });
 
   it("takes a missing text from an override for that exact version, and refuses an override nothing uses", (): void => {
@@ -174,6 +181,19 @@ ${rule}
 
 LGPL text
 `);
+  });
+
+  it("keeps both texts of two packages that share a name and a version, and misses neither", (): void => {
+    const [npm, crate]: readonly string[] = ["npm text", "crate text"].map((text: string): string => createFolder({ LICENSE: text }));
+    function entry(folder: string | undefined): NoticeEntry {
+      return { kind: "installed", name: "base64", version: "0.22.1", licence: "MIT", homepage: undefined, folder: folder ?? "", isHelperOnly: false };
+    }
+    function both(second: NoticeEntry): string {
+      return renderNotices({ title: "Notices", sections: [{ heading: "npm", entries: [entry(npm)] }, { heading: "Rust", entries: [second] }] });
+    }
+    expect(both(entry(crate))).toMatch(/npm text[\s\S]*crate text/);
+    expect((): unknown => both(entry(createFolder({ "README.md": "" })))).toThrow("base64@0.22.1");
+    expect(both(entry(npm)).split("npm text")).toHaveLength(2);
   });
 
   it("refuses to write a file about nothing", (): void => {

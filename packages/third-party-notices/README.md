@@ -98,8 +98,9 @@ Each returns entries for a section. `renderNotices(document)` and `noticesDiffer
 - A package with no licence text stops the run, and the file on disk stays as it was. Add the text under `overrides`, by name and exact version, so the next update asks again:
   `overrides: { "precond@0.2.3": { licence: "MIT", text: "Copyright (c) ..." } }`
 - An empty licence file, a notice alone, or only the licence of code a package vendors does not count as its licence.
-- Every licence and notice file in a package is included, with those of code it vendors. A text that many packages share is printed once, under all their names.
-- Web workers, fonts and `@import` in stylesheets count, though bundlers leave their packages out of the page's module list.
+- Every licence and notice file in a package is included, with those of code it vendors or bundled, such as `main.js.LICENSE.txt`. A text that many packages share is printed once, under all their names.
+- Web workers, fonts and what stylesheets import count, though bundlers leave their packages out of the page's module list. Sass and Less files are followed too, and `@tailwind` counts as Tailwind.
+- When it cannot tell which package something in the build is from, such as code a plugin made up or an import through an alias, it says so on the terminal and goes on. Read those lines: each may need an entry you write.
 - When only a build tool's helper code is in the app, the tool is listed with its own licence, not those of everything it bundles for itself.
 - An override that no longer matches anything, or a section that finds no packages, is an error.
 

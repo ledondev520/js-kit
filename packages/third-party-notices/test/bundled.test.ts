@@ -4,9 +4,9 @@ import { type OutputBundle, rolldown, type RolldownBuild, type RolldownOutput } 
 import { build as buildWithVite8 } from "vite";
 import { build as buildWithVite6 } from "vite-6";
 import { build as buildWithVite7 } from "vite-7";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, type MockInstance, vi } from "vitest";
 import { bundlePackages, esbuildPackages, type InstalledPackage, thirdPartyNotices, vitePackages } from "../src/index.ts";
-import { createFolder, type Files, installedPackage, linkTool, removeFolders } from "./project.ts";
+import { createFolder, type Files, installedPackage, linkTool, removeFolders, writeFiles } from "./project.ts";
 
 afterAll(removeFolders);
 
@@ -68,6 +68,17 @@ describe("vitePackages", (): void => {
     expect(found.find(({ name }: InstalledPackage): boolean => name === "vite")?.isHelperOnly).toBe(true);
   });
 
+  it("lists the tool whose helpers stand in for syntax the target does not have, also when only Vite can find it", async (): Promise<void> => {
+    const root: string = createFolder({
+      "index.html": '<script type="module" src="/main.js"></script>',
+      "main.js": "console.log({ ...window.name, a: 1 });",
+    });
+    linkTool(root, "vite");
+    const config: Files = { "vite.config.js": 'export default { build: { target: "es2015" } };' };
+    writeFiles(root, config);
+    expect(names(await vitePackages(buildWithVite8, { root })).map((name: string): string => name.split("@")[0] ?? "")).toEqual(["rolldown", "vite"]);
+  });
+
   it.each([
     ["Vite 8", buildWithVite8],
     ["Vite 6", buildWithVite6 as unknown as typeof buildWithVite8], // The same call; only the config's types differ.
@@ -80,6 +91,44 @@ describe("vitePackages", (): void => {
     });
     const found: readonly InstalledPackage[] = await vitePackages(build, { root });
     expect(names(found)).toContain("commented-out@1.0.0");
+  });
+});
+
+describe("bundlePackages", (): void => {
+  function packagesOf(files: Files, moduleId: string): readonly string[] {
+    const root: string = createFolder({ "package.json": "{}", ...files });
+    return names(bundlePackages(root, [{ type: "chunk", moduleIds: [moduleId.startsWith("\0") ? moduleId : join(root, moduleId)] }]));
+  }
+  const four: Files = Object.assign({}, ...["one", "two", "three", "four"].map((name: string): Files => installedPackage(name, {}, { "main.scss": "", "main.css": "" })));
+
+  it.each<readonly [string, string, readonly string[]]>([
+    ["an address without quotes", "src/a.css|@import url(one/main.css);@import url( two/main.css ) screen;", ["one@1.0.0", "two@1.0.0"]],
+    ["a list", 'src/a.scss|@import "one/main", "two/main" , "three/main";', ["one@1.0.0", "three@1.0.0", "two@1.0.0"]],
+    ["settings that are text", 'src/a.scss|@use "one/main" with ($a: "two", $b: "three");', ["one@1.0.0"]],
+    ["other ways to write a package", 'src/a.scss|@use "pkg:one";@import "~two/main";', ["one@1.0.0", "two@1.0.0"]],
+    ["Less options", 'src/a.less|@import (reference, optional) "one/main.css";', ["one@1.0.0"]],
+    ["a partial, and what it imports", 'src/a.scss|@use "parts/b";|src/parts/_b.scss|@forward "../c";|src/_c.scss|@use "four/main";', ["four@1.0.0"]],
+  ])("reads a stylesheet with %s", (_case: string, sources: string, expected: readonly string[]): void => {
+    const parts: readonly string[] = sources.split("|");
+    const files: Files = Object.fromEntries(parts.flatMap((part: string, index: number): readonly (readonly [string, string])[] => (index % 2 === 0 ? [[part, parts[index + 1] ?? ""]] : [])));
+    expect(packagesOf({ ...four, ...files }, parts[0] ?? "")).toEqual(expected);
+  });
+
+  it("counts Tailwind 3, whose reset styles come without an import", (): void => {
+    expect(packagesOf({ ...installedPackage("tailwindcss"), "a.css": "@tailwind base;\n@tailwind utilities;" }, "a.css")).toEqual(["tailwindcss@1.0.0"]);
+  });
+
+  it("says so when it cannot place something, and is quiet about the app's own files", (): void => {
+    const warned: MockInstance<typeof console.warn> = vi.spyOn(console, "warn").mockImplementation((): void => {});
+    expect(packagesOf({}, "\0virtual:made-up")).toEqual([]);
+    expect(packagesOf({ "a.css": '@import "@alias/b.css";' }, "a.css")).toEqual([]);
+    expect(packagesOf({ "a.scss": '@use "sass:math"; @import "https://x.example/a.css"; @use "b";', "_b.scss": "" }, "a.scss")).toEqual([]);
+    expect(packagesOf({ "a.js": "" }, "a.js")).toEqual([]);
+    const said: readonly string[] = warned.mock.calls.map(([message]: readonly unknown[]): string => String(message));
+    warned.mockRestore();
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain('helper code called "virtual:made-up"');
+    expect(said[1]).toContain('imports "@alias/b.css"');
   });
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/third-party-notices",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Write the third-party notices file an app ships from the npm packages in its bundle, its Rust crates and hand-written entries, and fail when the committed file is out of date.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

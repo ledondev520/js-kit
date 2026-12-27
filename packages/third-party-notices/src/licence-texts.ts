@@ -8,7 +8,10 @@ export type LicenceText = {
   readonly text: string;
 };
 
-const LICENCE_NAME: RegExp = /^(?:licen[cs]es?|copying|copyright|unlicense|ofl)(?:[^a-z]|$)/i;
+/** `LICENSE.md` and `LICENSE-MIT`, and older packages' `MIT-LICENSE.txt`. */
+const LICENCE_NAME: RegExp = /^(?:(?:licen[cs]es?|copying|copyright|unlicense|ofl)(?:[^a-z]|$)|[\w.]+-licen[cs]e(?:\.(?:txt|md))?$)/i;
+/** `main.js.LICENSE.txt` and `main.js.LEGAL.txt`: what webpack and esbuild write beside code they bundled. */
+const BUNDLED_CODE_NAME: RegExp = /\.(?:licen[cs]es?|legal)(?:\.(?:txt|md))?$/i;
 const NOTICE_NAME: RegExp = /^(?:notice|third[-_ ]?party)/i;
 // A source file named license.rs or notice.js is code, not a licence.
 const CODE_EXTENSIONS: ReadonlySet<string> = new Set(
@@ -38,7 +41,7 @@ function isLicenceFile(parts: readonly string[]): boolean {
   const name: string = parts.at(-1) ?? "";
   if (CODE_EXTENSIONS.has(extname(name).toLowerCase())) return false;
   const isInLicenceFolder: boolean = parts.slice(0, -1).some((part: string): boolean => /^licen[cs]es?$/i.test(part));
-  return LICENCE_NAME.test(name) || NOTICE_NAME.test(name) || isInLicenceFolder;
+  return LICENCE_NAME.test(name) || BUNDLED_CODE_NAME.test(name) || NOTICE_NAME.test(name) || isInLicenceFolder;
 }
 
 /** Whether a file is the package's own licence: at its top, or in a licences folder there. Vendored code's licence is not. */
