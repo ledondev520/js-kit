@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,7 @@ import {
   runCli,
   webManifestIcons,
 } from '../src/index.js';
+import { packBytes } from '../src/argb.js';
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -26,6 +28,26 @@ async function testImage(): Promise<Buffer> {
     .composite([{ input: blue, left: 50, top: 30 }])
     .png()
     .toBuffer();
+}
+
+/** The pictures of an ICNS file by their type. */
+function icnsPictures(icns: Buffer): Map<string, Buffer> {
+  const pictures = new Map<string, Buffer>();
+  for (let at = 8; at < icns.length; at += icns.readUInt32BE(at + 4)) {
+    pictures.set(icns.toString('latin1', at, at + 4), icns.subarray(at + 8, at + icns.readUInt32BE(at + 4)));
+  }
+  return pictures;
+}
+
+function unpackBytes(data: Uint8Array): number[] {
+  const bytes: number[] = [];
+  for (let at = 0; at < data.length; ) {
+    const count = data[at];
+    const isCopy = count < 0x80;
+    bytes.push(...(isCopy ? data.subarray(at + 1, at + 2 + count) : new Array<number>(count - 125).fill(data[at + 1])));
+    at += isCopy ? count + 2 : 2;
+  }
+  return bytes;
 }
 
 const SVG = Buffer.from(
@@ -195,6 +217,18 @@ describe('packIcns', () => {
   });
 });
 
+describe('packBytes', () => {
+  it('copies short stretches and counts repeats from three on', () => {
+    const data = Buffer.from('010202030303040404040505050505', 'hex');
+    expect(packBytes(data).toString('hex')).toBe('02010202800381048205');
+  });
+
+  it('gives the same bytes back when stretches and repeats are longer than one number can say', () => {
+    const data = [...new Array<number>(400).fill(7), ...Array.from({ length: 300 }, (_, index) => index % 251), 9, 9];
+    expect(unpackBytes(packBytes(Uint8Array.from(data)))).toEqual(data);
+  });
+});
+
 describe('webManifestIcons', () => {
   it('lists any and maskable entries for each size', () => {
     expect(webManifestIcons([192], 'assets')).toEqual([
@@ -245,9 +279,35 @@ describe('generate', () => {
     const icns = await readFile(path.join(dir, 'icon.icns'));
     expect(icns.subarray(0, 4).toString('ascii')).toBe('icns');
     expect(icns.readUInt32BE(4)).toBe(icns.length);
-    expect(icns.subarray(8, 12).toString('ascii')).toBe('icp4');
-    expect([...icns.subarray(16, 24)]).toEqual(PNG_MAGIC);
+    expect(icns.subarray(8, 12).toString('ascii')).toBe('ic04');
     expect(result.manifestIcons).toHaveLength(4);
+  });
+
+  it('stores the 16 and 32 pixel ICNS pictures as ARGB, because a PNG there shows scrambled in an app', async () => {
+    await generate(await testImage(), { outDir: dir, targets: ['icns'] });
+    const pictures = icnsPictures(await readFile(path.join(dir, 'icon.icns')));
+    expect([...pictures.keys()]).toEqual(['ic04', 'ic05', 'ic07', 'ic08', 'ic09', 'ic10', 'ic11', 'ic12', 'ic13', 'ic14']);
+    for (const [type, pixels] of [['ic04', 16], ['ic05', 32]] as const) {
+      const picture = pictures.get(type)!;
+      expect(picture.toString('latin1', 0, 4)).toBe('ARGB');
+      const planes = unpackBytes(picture.subarray(4, -1));
+      const area = pixels * pixels;
+      expect(planes).toHaveLength(area * 4);
+      const rgba = Array.from({ length: area }, (_, at) => [1, 2, 3, 0].map((plane) => planes[plane * area + at])).flat();
+      const drawn = await renderScaled(await testImage(), pixels, 824 / 1024);
+      expect(rgba).toEqual([...(await sharp(drawn).ensureAlpha().raw().toBuffer())]);
+    }
+    for (const type of ['ic07', 'ic10', 'ic11']) expect([...pictures.get(type)!.subarray(0, 8)]).toEqual(PNG_MAGIC);
+  });
+
+  it.runIf(process.platform === 'darwin')('writes an ICNS file that iconutil reads back pixel for pixel', async () => {
+    await generate(await testImage(), { outDir: dir, targets: ['icns'], macArtScale: 1 });
+    execFileSync('iconutil', ['--convert', 'iconset', '--output', path.join(dir, 'icon.iconset'), path.join(dir, 'icon.icns')]);
+    for (const [name, pixels] of [['16x16', 16], ['16x16@2x', 32], ['32x32', 32], ['128x128', 128], ['512x512@2x', 1024]] as const) {
+      const read = await sharp(path.join(dir, `icon.iconset/icon_${name}.png`)).ensureAlpha().raw().toBuffer();
+      const drawn = await sharp(await renderPng(await testImage(), pixels)).ensureAlpha().raw().toBuffer();
+      expect({ name, same: read.equals(drawn) }).toEqual({ name, same: true });
+    }
   });
 
   it('builds only the requested targets', async () => {

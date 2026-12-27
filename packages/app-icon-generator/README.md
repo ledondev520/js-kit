@@ -46,7 +46,7 @@ npx app-icon-generator logo.svg --out public/icons --targets pwa,ico,icns --mani
 | `renderRound(source, size, options?)` | circular PNG |
 | `renderOpaque(source, size, options?)` | PNG flattened onto `background` |
 | `packIco(frames)` | ICO `Buffer` from `{ size, data }` PNG frames |
-| `packIcns(frames)` | ICNS `Buffer` from `{ type, data }` PNG frames |
+| `packIcns(frames)` | ICNS `Buffer` from `{ type, data }` frames. `ICNS_PNG_TYPES` lists the types that hold a PNG |
 | `webManifestIcons(sizes?, base?)` | manifest `icons` array |
 | `runCli(argv, log?, logError?)` | exit code |
 
@@ -70,6 +70,10 @@ npx app-icon-generator logo.svg --out public/icons --targets pwa,ico,icns --mani
 | `manifestBase` | `/icons/` | URL prefix used in the manifest |
 
 The command line takes the same settings as `--out`, `--targets`, `--fit`, `--background`, `--maskable-inset`, `--maskable-background`, `--mac-art-scale`, `--manifest` and `--manifest-base`.
+
+## The ICNS file
+
+The 16 and 32 pixel pictures (`ic04`, `ic05`) are stored as ARGB, the form Apple's `iconutil` writes, and everything larger as PNG. Up to 1.0.1 there were PNGs in `icp4`, `icp5` and `icp6`. Those look right when the file is opened by itself, but macOS shows them scrambled when the file is the icon of an app. An app with an icon from an older version needs a new `icon.icns`.
 
 ## Errors
 

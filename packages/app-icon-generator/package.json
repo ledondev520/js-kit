@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/app-icon-generator",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Build every app icon from one source image: PNG sizes, maskable icons, ICO, ICNS, Android and Linux sets and a web manifest icons array.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",
@@ -28,6 +28,14 @@
   },
   "dependencies": {
     "sharp": ">=0.33.0 <1"
+  },
+  "peerDependencies": {
+    "@types/node": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "keywords": [
     "icon",

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { packArgb } from './argb.js';
 import { ICNS_PNG_TYPES, packIcns, packIco } from './containers.js';
 import {
   renderMaskable,
@@ -54,6 +55,11 @@ export interface GenerateResult {
 
 const DEFAULT_ICO = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 const DEFAULT_LINUX = [16, 24, 32, 48, 64, 128, 256, 512];
+/** The two smallest ICNS pictures are ARGB. macOS shows a PNG of these sizes scrambled when the file is an app's icon. */
+const ICNS_ARGB_TYPES: ReadonlyArray<readonly [type: string, size: number]> = [
+  ['ic04', 16],
+  ['ic05', 32],
+];
 const ANDROID: ReadonlyArray<readonly [density: string, size: number]> = [
   ['mdpi', 48],
   ['hdpi', 72],
@@ -136,11 +142,15 @@ export async function generate(source: IconSource, options: GenerateOptions): Pr
     await write('icon.ico', packIco(frames));
   }
   if (want.has('icns')) {
-    const sizes = [...new Set(ICNS_PNG_TYPES.map(([, size]) => size))];
+    const sizes = [...new Set([...ICNS_ARGB_TYPES, ...ICNS_PNG_TYPES].map(([, size]) => size))];
     const rendered = new Map(
       await Promise.all(sizes.map(async (size) => [size, await renderScaled(source, size, macArtScale, render)] as const)),
     );
-    await write('icon.icns', packIcns(ICNS_PNG_TYPES.map(([type, size]) => ({ type, data: rendered.get(size)! }))));
+    const small = await Promise.all(
+      ICNS_ARGB_TYPES.map(async ([type, size]) => ({ type, data: await packArgb(rendered.get(size)!) })),
+    );
+    const large = ICNS_PNG_TYPES.map(([type, size]) => ({ type, data: rendered.get(size)! }));
+    await write('icon.icns', packIcns([...small, ...large]));
   }
   if (want.has('linux')) {
     for (const size of linuxSizes) await write(`linux/${size}x${size}.png`, await plain(size));

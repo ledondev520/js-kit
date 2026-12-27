@@ -35,7 +35,11 @@ export function packIco(frames: readonly IcoFrame[]): Buffer {
   return Buffer.concat([header, ...frames.map((frame) => Buffer.from(frame.data))]);
 }
 
-/** Packs PNG images into a macOS ICNS file. Frames are written in the order given. */
+/**
+ * Packs images into a macOS ICNS file. Frames are written in the order given. The types in `ICNS_PNG_TYPES` hold a
+ * PNG. `icp4`, `icp5` and `icp6` do not: macOS shows
+ * a PNG in them scrambled when the file is an app's icon.
+ */
 export function packIcns(frames: readonly IcnsFrame[]): Buffer {
   if (frames.length === 0) throw new RangeError('packIcns needs at least one frame');
   const chunks = frames.map(({ type, data }) => {
@@ -56,9 +60,6 @@ export function packIcns(frames: readonly IcnsFrame[]): Buffer {
 
 /** ICNS type codes whose payload is a PNG, with the pixel size each one holds. */
 export const ICNS_PNG_TYPES: ReadonlyArray<readonly [type: string, size: number]> = [
-  ['icp4', 16],
-  ['icp5', 32],
-  ['icp6', 64],
   ['ic07', 128],
   ['ic08', 256],
   ['ic09', 512],
