@@ -1,6 +1,8 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { beginWrite, endWrite, isOvertaken, recordLanded } from "./order.js";
 import {
   hasCode,
   isRenameWorthRetrying,
@@ -48,10 +50,16 @@ async function writeSynced(file: string, data: string | Uint8Array, mode: number
   }
 }
 
-async function renameWhenFree(from: string, to: string): Promise<void> {
+/** Renames, unless a newer write of this process is already in place. */
+async function renameWhenFree(from: string, to: string, turn: number, mayBeOvertaken: boolean): Promise<void> {
   for (let attempt: number = 1; ; attempt += 1) {
+    if (mayBeOvertaken && isOvertaken(to, turn)) {
+      return;
+    }
     try {
-      await fs.rename(from, to);
+      // Blocks for one system call, so that no other write can get between the look above and the rename.
+      fsSync.renameSync(from, to);
+      recordLanded(to, turn);
       return;
     } catch (error: unknown) {
       if (!isRenameWorthRetrying(error, attempt)) {
@@ -81,8 +89,8 @@ async function syncFolder(folder: string): Promise<void> {
 
 /**
  * Writes `data` to `file` so that a reader, another writer or a crash finds the old content or the new, never a part.
- * Text is written as UTF-8, exactly as given. Folders that are missing are made. When anything fails, the file is as
- * it was and nothing is left beside it.
+ * When two writes of this process overlap, the one that was called last stays. Text is written as UTF-8, exactly as
+ * given. Folders that are missing are made. When anything fails, the file is as it was and nothing is left beside it.
  */
 export async function writeFileAtomic(
   file: string,
@@ -91,9 +99,10 @@ export async function writeFileAtomic(
 ): Promise<void> {
   const target: string = path.resolve(file);
   const replace: AtomicWriteOptions["replace"] = options.replace ?? "always";
-  await fs.mkdir(path.dirname(target), { recursive: true });
+  const turn: number = beginWrite(target);
   const temporary: string = temporaryPath(target);
   try {
+    await fs.mkdir(path.dirname(target), { recursive: true });
     await writeSynced(temporary, data, isWindows() ? undefined : (options.mode ?? (await modeOf(target))));
     if (typeof replace === "object") {
       requireUnchanged(target, await readIfThere(target), replace);
@@ -102,9 +111,10 @@ export async function writeFileAtomic(
       // A rename would replace a file that appeared a moment ago. A link refuses.
       await fs.link(temporary, target);
     } else {
-      await renameWhenFree(temporary, target);
+      await renameWhenFree(temporary, target, turn, replace === "always");
     }
   } finally {
+    endWrite(target);
     await fs.rm(temporary, { force: true });
   }
   await syncFolder(path.dirname(target));

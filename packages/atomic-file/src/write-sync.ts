@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { beginWrite, endWrite, recordLanded } from "./order.js";
 import {
   hasCode,
   isRenameWorthRetrying,
@@ -77,9 +78,10 @@ function syncFolder(folder: string): void {
 export function writeFileAtomicSync(file: string, data: string | Uint8Array, options: AtomicWriteOptions = {}): void {
   const target: string = path.resolve(file);
   const replace: AtomicWriteOptions["replace"] = options.replace ?? "always";
-  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const turn: number = beginWrite(target);
   const temporary: string = temporaryPath(target);
   try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
     writeSynced(temporary, data, isWindows() ? undefined : (options.mode ?? modeOf(target)));
     if (typeof replace === "object") {
       requireUnchanged(target, readIfThere(target), replace);
@@ -89,8 +91,10 @@ export function writeFileAtomicSync(file: string, data: string | Uint8Array, opt
       fs.linkSync(temporary, target);
     } else {
       renameWhenFree(temporary, target);
+      recordLanded(target, turn);
     }
   } finally {
+    endWrite(target);
     fs.rmSync(temporary, { force: true });
   }
   syncFolder(path.dirname(target));

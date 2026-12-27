@@ -19,8 +19,6 @@ type Writer = {
   readonly name: string;
   readonly write: (file: string, data: string | Uint8Array, options?: AtomicWriteOptions) => Promise<void>;
   readonly writeJson: (file: string, value: unknown, options?: AtomicWriteOptions) => Promise<void>;
-  /** The rename this writer calls, to make it fail the way only Windows does. */
-  readonly failRename: (code: string, times: number) => { readonly calls: () => number };
 };
 
 const isPosix: boolean = process.platform !== "win32";
@@ -35,18 +33,6 @@ const WRITERS: readonly Writer[] = [
     name: "async",
     write: writeFileAtomic,
     writeJson: writeJsonAtomic,
-    failRename: (code: string, times: number): { readonly calls: () => number } => {
-      const real: typeof fsp.rename = fsp.rename;
-      let calls: number = 0;
-      vi.spyOn(fsp, "rename").mockImplementation(async (from: fs.PathLike, to: fs.PathLike): Promise<void> => {
-        calls += 1;
-        if (calls <= times) {
-          throw refused(code);
-        }
-        await real(from, to);
-      });
-      return { calls: (): number => calls };
-    },
   },
   {
     name: "sync",
@@ -54,20 +40,22 @@ const WRITERS: readonly Writer[] = [
       writeFileAtomicSync(file, data, options),
     writeJson: async (file: string, value: unknown, options?: AtomicWriteOptions): Promise<void> =>
       writeJsonAtomicSync(file, value, options),
-    failRename: (code: string, times: number): { readonly calls: () => number } => {
-      const real: typeof fs.renameSync = fs.renameSync;
-      let calls: number = 0;
-      vi.spyOn(fs, "renameSync").mockImplementation((from: fs.PathLike, to: fs.PathLike): void => {
-        calls += 1;
-        if (calls <= times) {
-          throw refused(code);
-        }
-        real(from, to);
-      });
-      return { calls: (): number => calls };
-    },
   },
 ];
+
+/** Makes the first renames fail the way only Windows does. */
+function failRename(code: string, times: number): { readonly calls: () => number } {
+  const real: typeof fs.renameSync = fs.renameSync;
+  let calls: number = 0;
+  vi.spyOn(fs, "renameSync").mockImplementation((from: fs.PathLike, to: fs.PathLike): void => {
+    calls += 1;
+    if (calls <= times) {
+      throw refused(code);
+    }
+    real(from, to);
+  });
+  return { calls: (): number => calls };
+}
 
 let folder: string = "";
 
@@ -98,7 +86,7 @@ function pretendWindows(): void {
   vi.spyOn(process, "platform", "get").mockReturnValue("win32");
 }
 
-describe.each(WRITERS)("the $name writer", ({ write, writeJson, failRename }: Writer): void => {
+describe.each(WRITERS)("the $name writer", ({ write, writeJson }: Writer): void => {
   it("makes missing folders and writes text and bytes exactly", async (): Promise<void> => {
     const file: string = inFolder("a/b/notes.txt");
     await write(file, "caf\u00e9\r\nline two\nlone\rcr");
@@ -225,6 +213,33 @@ describe.each(WRITERS)("the $name writer", ({ write, writeJson, failRename }: Wr
   });
 });
 
+describe("two saves that overlap", (): void => {
+  const large: string = "x".repeat(3_000_000);
+
+  it("leave the one that was called last, however long the first one takes", async (): Promise<void> => {
+    for (let round: number = 0; round < 10; round += 1) {
+      await Promise.all([writeFileAtomic(inFolder("s"), large), writeFileAtomic(inFolder("s"), `new ${round}`)]);
+      expect(fs.readFileSync(inFolder("s"), "utf8")).toBe(`new ${round}`);
+    }
+    expect(fs.readdirSync(folder)).toEqual(["s"]);
+  });
+
+  it("leave the sync one when it was called last, as when an app is quitting", async (): Promise<void> => {
+    const older: Promise<void> = writeFileAtomic(inFolder("s"), large);
+    writeFileAtomicSync(inFolder("s"), "quit");
+    await older;
+    expect(fs.readFileSync(inFolder("s"), "utf8")).toBe("quit");
+  });
+
+  it("do not stop the older one when the newer one fails", async (): Promise<void> => {
+    const older: Promise<void> = writeFileAtomic(inFolder("s"), large);
+    const newer: Promise<void> = writeFileAtomic(inFolder("s"), "no", { replace: { ifSha256: sha256("other") } });
+    await expect(newer).rejects.toThrow(FileChangedError);
+    await older;
+    expect(fs.readFileSync(inFolder("s"), "utf8")).toBe(large);
+  });
+});
+
 describe("the disk is told in the right order", (): void => {
   function recordSync(): string[] {
     let steps: string[] = [];
@@ -257,10 +272,10 @@ describe("the disk is told in the right order", (): void => {
       steps.push((await this.stat()).isDirectory() ? "sync folder" : "sync file");
       await sync.call(this);
     });
-    const rename: typeof fsp.rename = fsp.rename;
-    vi.spyOn(fsp, "rename").mockImplementation(async (from: fs.PathLike, to: fs.PathLike): Promise<void> => {
+    const rename: typeof fs.renameSync = fs.renameSync;
+    vi.spyOn(fs, "renameSync").mockImplementation((from: fs.PathLike, to: fs.PathLike): void => {
       steps.push("rename");
-      await rename(from, to);
+      rename(from, to);
     });
     await writeFileAtomic(inFolder("f"), "x");
     expect(steps).toEqual(["sync file", "rename", "sync folder"]);

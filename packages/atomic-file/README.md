@@ -50,12 +50,14 @@ await writeFileAtomic("state/lock", "you", { replace: "never" }); // fails with 
 1. Makes the folder when it is missing.
 2. Writes to a new hidden file beside the target, with a name no other writer has, and syncs it to the disk.
 3. Renames it over the target. On Windows a rename that fails with `EPERM`, `EACCES` or `EBUSY` is tried five times, 200 ms apart, because scanners and indexers hold files open for a moment. With `replace: "never"` it links instead, since a rename would replace a file that has just appeared.
+   When a later call of the same process has already replaced the file, step 3 is left out: two saves that overlap leave the newer one, also when the later call is the sync one.
 4. Syncs the folder, except on Windows and where the file system cannot.
 
 When a step fails, the target is as it was and the hidden file is removed. JSON is made before the first step, and `NaN`, infinity and a bare `undefined` throw a `TypeError` instead of being written as `null` or as nothing.
 
 ## Limits
 
+- The order of overlapping writes is known inside one process and one thread. Between two, whoever renames last stays.
 - A process that is killed in the middle leaves its hidden file, `.<name>.<id>.tmp`. The target is still whole.
 - `ifSha256` looks just before the rename. Another program that writes between the two still loses its change, so use it for people and tools that take turns, not as a lock.
 - A symbolic link is replaced by a file. To keep the link, pass `await realpath(file)`.

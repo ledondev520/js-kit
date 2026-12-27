@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/atomic-file",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Write a file so that a reader or a crash finds the old one or the new one, never half of it: a private temporary file, fsync, rename, retries on Windows and nothing left behind, async and sync. No dependencies.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",
