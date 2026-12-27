@@ -1,0 +1,66 @@
+{
+  "name": "@uppercut-labs/apple-icon-assets",
+  "version": "1.0.0",
+  "description": "Make an app's icon for iPhone, Apple Watch, Mac and Apple TV from one picture (asset catalog, layered TV icon with top shelf, Icon Composer document), and check the icons that are already in a project.",
+  "license": "MIT",
+  "author": "Uppercut Labs <packages@uppercut-labs.com>",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "apple-icon-assets": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && tsc -p tsconfig.test.json && vitest run",
+    "test:xcode": "bash test/mac.sh",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
+  },
+  "keywords": [
+    "ios",
+    "macos",
+    "tvos",
+    "watchos",
+    "app-icon",
+    "asset-catalog",
+    "icon-composer",
+    "icns"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uppercut-labs/js-kit.git",
+    "directory": "packages/apple-icon-assets"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@uppercut-labs/app-icon-generator": "^1.0.1",
+    "sharp": ">=0.33.0 <1"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "bugs": {
+    "url": "https://github.com/uppercut-labs/js-kit/issues"
+  },
+  "homepage": "https://github.com/uppercut-labs/js-kit/tree/main/packages/apple-icon-assets#readme",
+  "publishConfig": {
+    "access": "public"
+  }
+}
