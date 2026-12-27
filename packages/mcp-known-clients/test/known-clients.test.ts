@@ -106,6 +106,8 @@ describe("a loopback address", (): void => {
       "https://localhost/callback", "http://localhost.evil.example/", "http://127.0.0.1.evil.example/", "http://evil@localhost/", "http://localhost/#x", "http://0.0.0.0/", "localhost",
     ];
     for (const uri of others) expect(isLoopbackUri(uri)).toBe(false);
+    // Another parser takes these for another host than this one does.
+    for (const uri of ["http://localhost\\@evil.example/", "http://local\nhost/", " http://localhost/"]) expect(isLoopbackUri(uri)).toBe(false);
   });
 
   it("is the same on another port, and only a loopback address is", (): void => {

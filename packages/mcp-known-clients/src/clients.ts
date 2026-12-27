@@ -33,6 +33,9 @@ export type LookupOptions = {
 const LOOPBACK_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
 
 function readUri(uri: string): URL | undefined {
+  // No URI has a backslash or a blank in it. This parser reads around them, and others then find another host:
+  // http://localhost\@evil.example/ is on this machine here and at evil.example in Python.
+  if (/[\\\s]/.test(uri)) return undefined;
   const url: URL | null = URL.parse(uri);
   // A user name or a fragment has no place in a redirect, and hides where it really goes.
   return url === null || url.username !== "" || url.password !== "" || uri.includes("#") ? undefined : url;
