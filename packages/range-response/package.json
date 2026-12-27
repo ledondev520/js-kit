@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/range-response",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Answer HTTP range requests from an R2 object, a file, a fetched response or bytes in memory: 206, 416, 304, If-Range, suffix ranges and HEAD, streamed, on Cloudflare Workers and Node. No dependencies.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

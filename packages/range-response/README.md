@@ -71,12 +71,12 @@ An Electron protocol handler works with a `Request` and a `Response` too, so it 
 | `fileSource(path)` from `/node` | A file, or undefined when there is no regular file. Set the Content-Type yourself |
 | `sendRange(request, response, source, { headers }?)` from `/node` | `rangeResponse` for `node:http` |
 
-Your own source is an object with `size`, `read(span, signal)`, and `etag`, `lastModified` and `headers` if it has them. Both ends of a span are included.
+Your own source is an object with `size`, `read(span, signal)`, and `etag`, `lastModified` and `headers` if it has them. Both ends of a span are included. `discard()`, when it has one, is called when the answer needs no bytes, so that it can close what it has open.
 
 ## Rules it keeps
 
 - `bytes=0-499`, `bytes=500-` and `bytes=-500` are answered with 206. A span that goes past the end is cut to it, and a suffix longer than the file is the whole file.
-- A span that starts past the end is a 416 with `Content-Range: bytes */size`. It is sent with `Cache-Control: no-store`, whatever the caller's headers say.
+- A span that starts past the end, or ends before it starts, is a 416 with `Content-Range: bytes */size`. It is sent with `Cache-Control: no-store`, whatever the caller's headers say.
 - Several ranges, another unit and a malformed header get everything, with 200.
 - `If-Range` must match exactly. A weak ETag never does, nor does a date within a second of the write. Otherwise the client gets the whole new file, not the old one's first half joined to the new one's second.
 - `If-None-Match`, and without it `If-Modified-Since`, can be answered with 304.

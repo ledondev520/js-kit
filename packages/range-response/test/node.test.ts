@@ -7,7 +7,7 @@ import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { rangeResponse, type ByteSource } from "../src/index.js";
+import { fetchedSource, rangeResponse, type ByteSource } from "../src/index.js";
 import { fileSource, sendRange } from "../src/node.js";
 
 const run: (file: string, args: readonly string[]) => Promise<{ readonly stdout: string }> = promisify(execFile);
@@ -36,6 +36,17 @@ const FAILING: ByteSource = {
 };
 
 async function serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  if (request.url === "/chunked") {
+    response.setHeader("ETag", '"chunked"');
+    response.write("0123456789");
+    response.end();
+    return;
+  }
+  if (request.url === "/relayed") {
+    const chunked: ByteSource | undefined = await fetchedSource({ fetch }, new URL("/chunked", url).href);
+    await sendRange(request, response, chunked ?? FAILING, { headers: [["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"]] });
+    return;
+  }
   const source: ByteSource | undefined = request.url === "/failing" ? FAILING : await fileSource(song);
   if (source === undefined) {
     response.writeHead(404).end();
@@ -107,6 +118,13 @@ describe("sendRange over real HTTP", (): void => {
     expect([part.status, part.headers.get("content-range")]).toEqual([206, "bytes 1000000-1999999/3000000"]);
     expect(digest(await part.bytes())).toBe(digest(SONG.subarray(1_000_000, 2_000_000)));
     await expectNoOpenFiles();
+  });
+
+  it("relays a span of an answer that came in chunks, with every cookie", async (): Promise<void> => {
+    const part: Response = await fetch(new URL("/relayed", url), { headers: { range: "bytes=2-4" } });
+    expect([part.status, part.headers.get("content-length"), part.headers.get("transfer-encoding")]).toEqual([206, "3", null]);
+    expect(part.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+    expect(await part.text()).toBe("234");
   });
 
   it("lets curl resume a download that was cut off", async (): Promise<void> => {
