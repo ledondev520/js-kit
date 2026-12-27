@@ -72,6 +72,7 @@ type Step = {
   readonly link?: string;
   readonly to?: string;
   readonly config?: readonly [string, string];
+  readonly git?: readonly string[];
   readonly stage?: true;
   readonly commit?: true;
   readonly removeRepository?: true;
@@ -85,6 +86,7 @@ export function buildRepository(folder: string, steps: unknown): void {
     else if (step.remove !== undefined) rmSync(join(folder, step.remove));
     else if (step.link !== undefined) symlinkSync(step.to ?? "", join(folder, step.link));
     else if (step.config !== undefined) git(folder, "config", ...step.config);
+    else if (step.git !== undefined) git(folder, ...step.git);
     else if (step.removeRepository) rmSync(join(folder, ".git"), { recursive: true });
     else {
       git(folder, "add", "-A");

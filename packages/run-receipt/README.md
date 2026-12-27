@@ -67,6 +67,7 @@ const { problems } = await verifyReceipt("out/receipt.json", { strict: true, req
 | `unknown` | Git is missing, failed, or the repository has no commit | The `reason` |
 
 - The state is read before the run, so what the run writes does not make it dirty.
+- An edit that `git update-index --assume-unchanged` or `--skip-worktree` hides from `git status` counts as a change. Files that a sparse checkout left out do not.
 - `paths` limits the question to parts of the project, and is written down with the answer. Empty means all of it. A path that names nothing is an error, because Git would call it clean.
 - Two dirty runs with the same `commit`, `paths` and `digest` ran the same files.
 - `digest` is the SHA-256 of one line for each change, in the order of the paths' UTF-8 bytes: the path, a zero byte, what is there now, and a line feed. What is there now is `file:` and the SHA-256 of the content, `link:` and the SHA-256 of where a link points, `gone`, or for a repository inside this one `repository:`, its commit, `:` and either `clean` or its own digest.
@@ -85,7 +86,9 @@ const { problems } = await verifyReceipt("out/receipt.json", { strict: true, req
 - The command is recorded as given. Pass a secret in the environment, never as an argument.
 - A receipt is not signed. It shows that files changed by accident, not that nobody rewrote both.
 - A receipt with no outputs says only that a run passed. `verify` then has no file to look at.
+- An output is written down as it is when the run ends. A file that was there before and that the run left alone looks the same.
 - A file whose own name has a colon or a backslash cannot be an input or an output, because Windows cannot hold it.
+- Inside a submodule, an edit hidden with those two marks is not seen.
 - A change to a file's permissions makes the tree dirty but does not change the digest.
 
 ## Tests
