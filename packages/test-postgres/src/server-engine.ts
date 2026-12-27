@@ -109,7 +109,10 @@ async function untilReady(url: string, folder: string, keeper: ChildProcess): Pr
       return;
     } catch (error: unknown) {
       const log: string = existsSync(join(folder, "log")) ? readFileSync(join(folder, "log"), "utf8") : "";
-      if (Date.now() < deadline && keeper.exitCode === null && !log.includes("database system is shut down") && !log.includes("FATAL:  could not")) {
+      // The shell that holds the server stays when the server ends, so the log says it. A server that is still starting
+      // turns this check away with a FATAL line of its own.
+      const hasFailed: boolean = log.includes("database system is shut down") || /FATAL: {2}(?!the database system is starting up)/.test(log);
+      if (Date.now() < deadline && keeper.exitCode === null && !hasFailed) {
         await new Promise<void>((resolve: () => void): unknown => setTimeout(resolve, 50));
         continue;
       }

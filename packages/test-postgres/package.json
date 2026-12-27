@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/test-postgres",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A throwaway Postgres for tests from whatever the machine has: a local Postgres server, PGlite, or a server you name. Each test gets its own database with the migrations already in it, and a stand-in answers Neon's HTTP driver from it.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

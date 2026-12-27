@@ -74,6 +74,7 @@ Any connection string will do after that. `neonFetch` also takes a `Request`, so
 - On a given server it only makes and removes databases whose names it made up. It never changes the one in the address.
 - A server that it started ends with the test process, even when that process is killed.
 - Started as root, as in most containers, the server runs as the `postgres` account.
+- The server runs in the locale `C`, whatever the environment says. Over ssh a Mac often has none, and Postgres does not start without one there.
 - Two transactions never mix, on PGlite either. There the second one waits for the first.
 
 ## Limits
