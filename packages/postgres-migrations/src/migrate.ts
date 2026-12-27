@@ -143,8 +143,25 @@ async function applySeparately(client: SqlClient, place: LockPlace, migrations: 
   });
 }
 
+/** A dump sets `search_path` for the whole session, where the caller's next query would no longer find its tables. */
+async function restoreSearchPath(client: SqlClient, searchPath: string): Promise<void> {
+  try {
+    await client.query("select set_config('search_path', $1, false) where current_setting('search_path') <> $1", [searchPath]);
+  } catch {
+    // The setting ends with the connection when it is already lost.
+  }
+}
+
 async function applyPending(client: SqlClient, migrations: readonly Migration[], options: MigrateOptions): Promise<MigrateResult> {
   const place: LockPlace = await lockPlace(client, options.table, options.waitMs);
+  try {
+    return await applyEach(client, place, migrations, options);
+  } finally {
+    await restoreSearchPath(client, place.searchPath);
+  }
+}
+
+async function applyEach(client: SqlClient, place: LockPlace, migrations: readonly Migration[], options: MigrateOptions): Promise<MigrateResult> {
   let applied: string[] = [];
 
   function report(fileName: string): void {

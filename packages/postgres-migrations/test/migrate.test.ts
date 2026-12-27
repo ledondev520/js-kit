@@ -100,6 +100,17 @@ describe.each([
       { schema: "public", name: "b" },
       { schema: "public", name: "schema_migrations" },
     ]);
+    // The caller goes on with this connection, and its tables have no schema in front of them.
+    expect(await rows(client, "select count(*)::int as n from b")).toEqual([{ n: 0 }]);
+  });
+
+  it("gives search_path back after a dump that is the last file, or that a failing file follows", async (): Promise<void> => {
+    const dump: MigrationFile = { fileName: "0001_dump.sql", contents: "select pg_catalog.set_config('search_path', '', false); create table public.a (id int);" };
+    const before: unknown = await rows(client, "select current_setting('search_path') as path");
+    await migrate(client, await parseMigrations([dump]));
+    expect(await rows(client, "select current_setting('search_path') as path")).toEqual(before);
+    await expect(migrate(client, await parseMigrations([dump, { fileName: "0002_bad.sql", contents: "set search_path = ''; select 1 / 0;" }]))).rejects.toThrow(/division by zero/);
+    expect(await rows(client, "select current_setting('search_path') as path")).toEqual(before);
   });
 
   it("applies a file that has its own BEGIN and COMMIT together with its record", async (): Promise<void> => {

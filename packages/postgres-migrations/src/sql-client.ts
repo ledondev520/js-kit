@@ -82,17 +82,14 @@ export function fromPglite(database: PgliteLike): SqlClient {
 }
 
 /**
- * Takes one client from a `pg` or Neon pool for the whole of `work`. After a failure the connection is closed
- * and not given back, because it may still hold a lock or an open transaction.
+ * Takes one client from a `pg` or Neon pool for the whole of `work`. The connection is closed afterwards and not
+ * given back: a migration can leave another role or another setting on it, and a failed one a lock.
  */
 export async function withPoolClient<Result>(pool: PgPoolLike, work: (client: SqlClient) => Promise<Result>): Promise<Result> {
   let client: PgPoolClientLike = await pool.connect();
-  let hasFailed: boolean = true;
   try {
-    const result: Result = await work(fromPg(client));
-    hasFailed = false;
-    return result;
+    return await work(fromPg(client));
   } finally {
-    client.release(hasFailed);
+    client.release(true);
   }
 }

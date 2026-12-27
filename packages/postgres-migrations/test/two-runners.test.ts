@@ -156,12 +156,12 @@ it("works through a transaction pooler, except for a no-transaction file", async
   await expect(migrate(pooled, await parseMigrations([...ORDER_FILES, INDEX_FILE]))).rejects.toMatchObject({ code: "pooled" });
 });
 
-it("takes one client from a pool, and closes it after a failure", async (): Promise<void> => {
+it("takes one client from a pool, and closes it whatever a migration left on it", async (): Promise<void> => {
   let pool: pg.Pool = new pg.Pool({ connectionString: url });
   expect((): unknown => fromPg(pool)).toThrow(/use withPoolClient/);
   const good: readonly Migration[] = await parseMigrations(ORDER_FILES);
   await withPoolClient(pool, (client: SqlClient): Promise<MigrateResult> => migrate(client, good));
-  expect(pool.totalCount).toBe(1);
+  expect(pool.totalCount).toBe(0);
   const bad: readonly Migration[] = await parseMigrations([...ORDER_FILES, { fileName: "0003_bad.sql", contents: "select 1 / 0" }]);
   await expect(withPoolClient(pool, (client: SqlClient): Promise<MigrateResult> => migrate(client, bad))).rejects.toThrow(/division by zero/);
   expect(pool.totalCount).toBe(0);
@@ -180,6 +180,11 @@ describe("the command", (): void => {
     const twice: Ending = await runNode(cli, ["baseline", "--through", "0001", ...options], env);
     expect(twice).toMatchObject({ code: 1, stderr: expect.stringMatching(/already says what is applied/) as string });
     expect(await runNode(cli, ["baseline", "--through", "0001", "--table", "ops.done", ...options], env)).toMatchObject({ code: 0, stdout: "recorded 1 as applied without running them\n" });
+  });
+
+  it("ends well after a dump that empties search_path", async (): Promise<void> => {
+    writeFiles([{ fileName: "0001_dump.sql", contents: "select pg_catalog.set_config('search_path', '', false); create table public.a (id int);" }]);
+    expect(await runNode(cli, ["up", "--dir", folder, "--url-var", "TEST_URL"], { TEST_URL: url })).toMatchObject({ code: 0, stdout: "applied 0001_dump.sql\n1 applied, 0 pending\n" });
   });
 
   it("fails with 1 for a database or a file it cannot use, and 2 for wrong usage", async (): Promise<void> => {

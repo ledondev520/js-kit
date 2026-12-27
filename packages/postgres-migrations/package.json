@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/postgres-migrations",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Applies a folder of numbered .sql files to Postgres once each, under a lock, one transaction per file, and refuses when an applied file was edited or is gone. Runs over node-postgres, Neon's serverless driver and PGlite, and keeps using the record table a database already has.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",
