@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 /** Variables by name, as in `process.env`. */
@@ -248,6 +248,11 @@ function foldersFrom(start: string): readonly string[] {
   }
 }
 
+/** Whether there is something to read at the path. A folder is not: `.env` is also what some give a Python environment. */
+function isReadable(path: string): boolean {
+  return existsSync(path) && !statSync(path).isDirectory();
+}
+
 /**
  * The path of a .env file by its name: the override variable, then the nearest folder at or above `start` that has it,
  * then `places`. Throws when there is none.
@@ -259,7 +264,7 @@ export function findEnvFile(name: string, options: FindOptions = {}): string {
     return chosen;
   }
   const nearby: readonly string[] = foldersFrom(options.start ?? '.').map((folder: string): string => join(folder, name));
-  const found: string | undefined = [...nearby, ...(options.places ?? [])].find((path: string): boolean => existsSync(path));
+  const found: string | undefined = [...nearby, ...(options.places ?? [])].find(isReadable);
   if (found === undefined) {
     const hint: string = options.override === undefined ? '' : `; set ${options.override} to its path`;
     throw new EnvFileError(`${name} was not found${hint}`);

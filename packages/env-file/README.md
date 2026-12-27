@@ -67,7 +67,7 @@ It differs from Node's `util.parseEnv` and `--env-file`, which cut `A=pa#ss` to 
 | `requireKey(name, options)` | One value |
 | `requireKeys(names, options)` | Several, by name |
 | `keyNames(file)` | The names in the file, each once. Refused when a line is malformed, because the lines after it could be part of a value |
-| `findEnvFile(name, options)` | The path of the file: the variable named by `override` when it is set, then the nearest folder at or above `start`, then each of `places` |
+| `findEnvFile(name, options)` | The path of the file: the variable named by `override` when it is set, then the nearest folder at or above `start`, then each of `places`. A folder of that name, such as a Python environment called `.env`, is passed over |
 | `parseEnv(text)` | Text that is already in memory. Gives `values`, `malformed` and `repeated` |
 | `EnvFileError` | Every error above |
 

@@ -178,6 +178,12 @@ describe('findEnvFile', (): void => {
     expect(findEnvFile('shared.env', { start })).toBe(join(folder, 'work/repo/shared.env'));
   });
 
+  it('passes over a folder of that name', (): void => {
+    const start: string = join(folder, 'work/other');
+    mkdirSync(join(start, 'shared.env'), { recursive: true });
+    expect(findEnvFile('shared.env', { start })).toBe(join(folder, 'work/shared.env'));
+  });
+
   it('puts the override first, even when its file does not exist', (): void => {
     const options: FindOptions = { override: 'SHARED_ENV', start: join(folder, 'work'), environment: { SHARED_ENV: '/gone/shared.env' } };
     expect(findEnvFile('shared.env', options)).toBe('/gone/shared.env');
