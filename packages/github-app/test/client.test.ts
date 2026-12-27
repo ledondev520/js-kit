@@ -289,6 +289,21 @@ describe("GraphQL", (): void => {
   });
 });
 
+describe("a GraphQL call that is never answered", (): void => {
+  it.each([
+    ["mutation { a }", true],
+    ["fragment F on Issue { id } mutation M { a }", true],
+    ["query { node }", false],
+  ])("may have happened anyway only when it is a write: %s", async (query: string, isOutcomeUnknown: boolean): Promise<void> => {
+    const hangUp: typeof fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      if (String(input).endsWith("/graphql")) throw new TypeError("fetch failed");
+      return fetch(input, init);
+    };
+    const error: GitHubError = await failure(app({ fetch: hangUp }).installation(7).graphql(query));
+    expect([error.kind, error.isOutcomeUnknown]).toEqual(["network", isOutcomeUnknown]);
+  });
+});
+
 describe("the settings", (): void => {
   it.each([
     [{ appId: "" }, "appId"],
