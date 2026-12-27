@@ -347,6 +347,14 @@ describe("its address", (): void => {
     expect(passedOn).toEqual([`${issuer.issuer}/account/v1`, "https://api.example.test/"]);
   });
 
+  it("stops waiting when the caller's timeout runs out, as fetch does", async (): Promise<void> => {
+    const issuer: TestIssuer = await createTestIssuer();
+    issuer.replace("jwks", (): Promise<Response> => new Promise<Response>((): void => {}));
+    const jwks: string = `${issuer.issuer}/jwks`;
+    await expect(issuer.fetch(jwks, { signal: AbortSignal.timeout(20) })).rejects.toMatchObject({ name: "TimeoutError" });
+    await expect(issuer.fetch(new Request(jwks, { signal: AbortSignal.abort() }))).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("remembers what it was asked, and whether a timeout was set", async (): Promise<void> => {
     await issuer.fetch(`${issuer.issuer}/jwks`, { signal: AbortSignal.timeout(1_000) });
     await issuer.fetch(new Request(`${issuer.issuer}/token`, { method: "POST" }));

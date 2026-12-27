@@ -70,7 +70,14 @@ export async function serveTestIssuer(options: ServeOptions = {}): Promise<Serve
     throw new Error("The server has no port");
   }
   const origin: string = `http://${HOST}:${address.port}`;
-  const issuer: TestIssuer = await createTestIssuer({ ...issuerOptions, issuer: origin + (path ?? "") });
+  let issuer: TestIssuer;
+  try {
+    issuer = await createTestIssuer({ ...issuerOptions, issuer: origin + (path ?? "") });
+  } catch (error: unknown) {
+    // Left open, it would keep the port and the whole test run waiting.
+    server.close();
+    throw error;
+  }
   server.on("request", (incoming: IncomingMessage, outgoing: ServerResponse): void => {
     void answer(issuer, origin, incoming, outgoing);
   });
