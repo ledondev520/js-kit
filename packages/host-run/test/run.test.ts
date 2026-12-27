@@ -77,6 +77,16 @@ describe('the working tree', (): void => {
     expect(third.output()).toBe('kept.txt\n');
   });
 
+  it('never meets files that another project of the same name left', async (): Promise<void> => {
+    await hostRun({ ...listen(repo, [host.entry()]).request, command: sh('mkdir out && echo "from the first" > out/app.apk') });
+    const other: string = makeProject(host.folder);
+    git(other, 'commit', '-q', '--amend', '-m', 'another project');
+    const heard: Heard = listen(other, [host.entry()]);
+    const out: string = mkdtempSync(path.join(host.folder, 'out-'));
+    expect(await hostRun({ ...heard.request, out, pull: ['out/*.apk'], command: ['true'] })).toMatchObject({ code: 66, missing: ['out/*.apk'] });
+    expect(heard.notes().join('\n')).toContain('another project called my-project');
+  });
+
   it('works from a shallow clone, from a worktree and before the first commit', async (): Promise<void> => {
     write(repo, 'kept.txt', 'second\n');
     git(repo, 'commit', '-qam', 'second');
@@ -142,7 +152,9 @@ describe('the command', (): void => {
       command: sh(`grep -rl "s3[c]ret" "${host.root}" || echo "not on disk"; sh run.sh; only-there; echo "$SDK $KEY"`),
     });
     expect(heard.output()).toBe(`not on disk\nhere\nfound\n${host.home}/sdk s3cret 'x'\n`);
+    await expect(hostRun({ ...heard.request, env: { PATH: '/mine' }, command: ['true'] })).rejects.toThrow(/PATH cannot be set/);
     await expect(hostRun({ ...heard.request, directory: '../out', command: ['true'] })).rejects.toThrow(/must stay inside the project/);
+    await expect(hostRun({ ...heard.request, hosts: [host.entry({ env: { PATH: '/mine' } })], command: ['true'] })).rejects.toThrow(/PATH cannot be set/);
     const absent: Heard = listen(repo, [host.entry()]);
     expect(await hostRun({ ...absent.request, directory: 'nowhere', command: ['true'] })).toMatchObject({ code: 255, outcome: 'setup-failed' });
     expect(absent.notes().join('\n')).toContain('there is no folder nowhere');
@@ -162,6 +174,31 @@ describe('the command', (): void => {
       outcome: 'idle-limit',
     });
     expect(quiet.output()).toBe('started\n');
+  });
+
+  it('that it may not stop, as after sudo, holds up the runs after it but not the caller', async (): Promise<void> => {
+    // Stands in for a command that became root: while the file is there, the system refuses every signal of the agent.
+    const refuse: string = path.join(host.folder, 'refuse signals');
+    const python: string = mkdtempSync(path.join(host.folder, 'python-'));
+    writeFileSync(refuse, '');
+    writeFileSync(
+      path.join(python, 'sitecustomize.py'),
+      `import os\nkill = os.kill\ndef refused(pid, number):\n    if os.path.exists(${JSON.stringify(refuse)}):\n        raise PermissionError(1, 'Operation not permitted')\n    kill(pid, number)\nos.kill = refused\n`,
+    );
+    const first: Heard = listen(repo, [host.entry({ env: { PYTHONPATH: python } })]);
+    const result: RunResult = await hostRun({ ...first.request, timeLimitSeconds: 1, command: sh('echo $$; exec sleep 300') });
+    const pid: number = Number(first.output());
+    try {
+      expect(result).toMatchObject({ code: 124, outcome: 'time-limit' });
+      expect(isAlive(pid)).toBe(true);
+      expect(first.notes().join('\n')).toMatch(new RegExp(`could not stop process ${pid} of \\S+ \\(sleep\\); the next run here waits`));
+      const second: Heard = listen(repo, [host.entry()]);
+      expect(await hostRun({ ...second.request, waitLimitSeconds: 1, command: ['true'] })).toMatchObject({ code: 75 });
+      expect(second.notes().join('\n')).toMatch(new RegExp(`is over, but process ${pid} of \\S+ \\(sleep\\) still runs`));
+    } finally {
+      process.kill(pid, 'SIGKILL');
+    }
+    expect((await hostRun({ ...listen(repo, [host.entry()]).request, waitLimitSeconds: 30, command: ['true'] })).code).toBe(0);
   });
 
   it('does not leave a background process behind when it passes', async (): Promise<void> => {
@@ -199,6 +236,33 @@ describe('results', (): void => {
     });
     expect(await hostRun({ ...request, out: outFolder(), pull: ['out/*.apk'], command: sh('exit 3') })).toMatchObject({ code: 3, outcome: 'finished' });
     await expect(hostRun({ ...request, pull: ['x'], command: ['true'] })).rejects.toMatchObject({ kind: 'usage' });
+  });
+
+  it('that an earlier run made are named, so an old build cannot pass for a new one', async (): Promise<void> => {
+    const request: Heard['request'] = listen(repo, [host.entry()]).request;
+    await hostRun({ ...request, command: sh('mkdir out && echo 1 > out/a.apk && echo 1 > out/b.apk') });
+    const heard: Heard = listen(repo, [host.entry()]);
+    const result: RunResult = await hostRun({ ...heard.request, out: outFolder(), pull: ['out/*.apk'], command: sh('echo 2 > out/a.apk') });
+    expect(result).toMatchObject({ code: 0, pulled: ['out/a.apk', 'out/b.apk'] });
+    expect(heard.notes().filter((text: string): boolean => text.includes('did not write'))).toEqual([
+      'this run did not write out/b.apk: there before its command started',
+    ]);
+  });
+
+  it('are not looked for behind a link to a folder, unless the pattern names the link', async (): Promise<void> => {
+    const request: Heard['request'] = listen(repo, [host.entry()]).request;
+    // Links that lead round in circles, as a workspace's node_modules has, would never be done.
+    const script: string = `mkdir -p out/arm64 out/a out/b cache/other
+      echo x > out/arm64/app; echo x > cache/other/deep.txt; ln -s arm64/app out/latest
+      ln -s arm64 out/release; ln -s ../cache/other out/link
+      ln -s ../b out/a/b; ln -s ../a out/b/a; ln -s . out/a/self; ln -s . out/b/self; ln -s .. out/a/up; ln -s .. out/b/up`;
+    const pulled: (pattern: string) => Promise<readonly string[]> = async (pattern: string): Promise<readonly string[]> =>
+      (await hostRun({ ...request, out: outFolder(), pullOptional: [pattern], timeLimitSeconds: 30, command: sh(`[ -d out ] || { ${script}; }`) })).pulled;
+    expect(await pulled('out/**')).toEqual(['out/arm64/app', 'out/latest']);
+    expect(await pulled('**/*.txt')).toEqual(['cache/other/deep.txt', 'kept.txt', 'removed.txt']);
+    expect(await pulled('out/*/*')).toEqual(['out/arm64/app']);
+    expect(await pulled('out/release/app')).toEqual(['out/release/app']);
+    expect(await pulled('out/release')).toEqual(['out/release/app']);
   });
 
   it('are fetched again when the copy is cut short', async (): Promise<void> => {
@@ -323,6 +387,23 @@ describe('the queue', (): void => {
 });
 
 describe('stopping and coming back', (): void => {
+  it('never starts the command of a run that was stopped during its checkout', async (): Promise<void> => {
+    const heard: Heard = listen(repo, [host.entry()]);
+    git(repo, 'config', 'filter.slow.smudge', 'cat');
+    write(repo, '.gitattributes', 'kept.txt filter=slow\n');
+    // The host's own setting makes the checkout take a while.
+    writeFileSync(path.join(host.home, '.gitconfig'), '[filter "slow"]\n\tsmudge = "sleep 6; cat"\n');
+    const started: string = path.join(host.folder, 'started');
+    try {
+      const run: StartedRun = await startRun({ ...heard.request, command: ['touch', started] });
+      await stopRun(run);
+      expect(existsSync(started)).toBe(false);
+      expect(await attachRun({ ...heard.request, run })).toMatchObject({ code: 130, outcome: 'stopped' });
+    } finally {
+      rmSync(path.join(host.home, '.gitconfig'));
+    }
+  });
+
   it('stops the run there when it is aborted here', async (): Promise<void> => {
     const controller: AbortController = new AbortController();
     const heard: Heard = listen(repo, [host.entry()]);

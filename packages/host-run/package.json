@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/host-run",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Runs a command on another Mac or Linux machine over ssh against the working tree as it is, uncommitted files included: takes a turn in a queue, survives a dropped connection, brings results back and returns the command's own exit code.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

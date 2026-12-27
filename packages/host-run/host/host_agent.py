@@ -18,6 +18,7 @@ matched by process id and start time.
 from __future__ import annotations
 
 import fcntl
+import fnmatch
 import glob
 import hashlib
 import json
@@ -29,8 +30,11 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import BinaryIO, Final
 
 MARKER: Final[str] = "@host-run "
@@ -219,22 +223,53 @@ def send_signal(pids: list[int], number: signal.Signals) -> None:
             continue
 
 
-def stop_members(known: dict[int, str], group: int | None) -> list[int]:
-    """End the run's processes, politely and then not. Returns the ones that were still there."""
+@dataclass(frozen=True)
+class Stopped:
+    """What came of stopping a run's processes: how many were there, and those that run on, as pid to start time."""
+
+    count: int
+    left: Mapping[int, str]
+
+    @property
+    def note(self) -> str:
+        """What to tell about it, or nothing when no process was there."""
+        ended: int = self.count - len(self.left)
+        parts: list[str] = [f"stopped {ended} processes that the command left running"] if ended > 0 else []
+        if self.left:
+            parts.append(f"could not stop {describe_processes(self.left)}")
+        return "; ".join(parts)
+
+
+def stop_members(known: dict[int, str], group: int | None) -> Stopped:
+    """End the run's processes, politely and then not. One that belongs to another user, as after sudo, takes neither."""
     found: dict[int, str] = members_of(known, group)
-    first: list[int] = sorted(found)
-    if not first:
-        return []
-    send_signal(first, signal.SIGTERM)
-    deadline: float = time.monotonic() + KILL_AFTER_SECONDS
-    while time.monotonic() < deadline:
-        time.sleep(TICK_SECONDS)
-        left: dict[int, str] = members_of({**known, **found}, group)
-        found.update(left)
-        if not left:
-            return first
-    send_signal(sorted(members_of({**known, **found}, group)), signal.SIGKILL)
-    return first
+    left: dict[int, str] = found
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        send_signal(sorted(left), number)
+        deadline: float = time.monotonic() + KILL_AFTER_SECONDS
+        while left and time.monotonic() < deadline:
+            time.sleep(TICK_SECONDS)
+            left = members_of({**known, **found}, group)
+            found.update(left)
+    return Stopped(len(found), MappingProxyType(dict(left)))
+
+
+def describe_processes(members: Mapping[int, str]) -> str:
+    """The processes by id, user and program. Their arguments are left out, because they may hold a secret."""
+    listed: subprocess.CompletedProcess[str] = subprocess.run(
+        ["ps", "-o", "pid=,user=,comm=", "-p", ",".join(str(pid) for pid in sorted(members))],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    texts: list[str] = []
+    for line in listed.stdout.splitlines():
+        parts: list[str] = line.split(None, 2)
+        if len(parts) == 3:
+            texts.append(f"process {parts[0]} of {parts[1]} ({Path(parts[2]).name})")
+    return ", ".join(texts) or "a process that has ended since"
 
 
 # The state of a run.
@@ -293,9 +328,8 @@ def settle_if_dead(folder: Path) -> State | None:
         known: dict[int, str] = {}
         if processes.exists():
             known = {int(pid): started for pid, started in text_map_of({"all": read_json(processes)}, "all").items()}
-        stopped: list[int] = stop_members(known, None)
-        left: str = f"; stopped what it left running ({len(stopped)} processes)" if stopped else ""
-        add_note(folder, f"the run was killed on the host before it finished{left}")
+        stopped: str = stop_members(known, None).note
+        add_note(folder, "; ".join(filter(None, ("the run was killed on the host before it finished", stopped))))
         state.phase = "finished"
         state.outcome = "killed"
         state.code = 255
@@ -322,6 +356,8 @@ class Turn:
     has_turn: bool
     place: int
     holder: str
+    # What the holder could not stop, once its own command is over.
+    left: str
 
 
 def ticket_folder(root: Path, resource: Resource) -> Path:
@@ -370,7 +406,10 @@ def look_at_queue(root: Path, resource: Resource, ticket: Path) -> Turn:
             os.close(gate)
     ahead: int = sum(1 for other in tickets if other.name < ticket.name)
     holder: str = tickets[0].name.split("-", 1)[1] if ahead > 0 else ""
-    return Turn(ahead < resource.size, ahead - resource.size + 1, holder)
+    left: str = ""
+    with suppress(FileNotFoundError):
+        left = tickets[0].read_text(encoding="utf-8") if ahead > 0 else ""
+    return Turn(ahead < resource.size, ahead - resource.size + 1, holder, left)
 
 
 def waiting_in(root: Path, resource: Resource) -> int:
@@ -504,6 +543,8 @@ class Supervisor:
         self._known: dict[int, str] = {}
         self._group: int | None = None
         self._is_stopped: bool = False
+        self._left: dict[int, str] = {}
+        self._was_there: dict[Path, tuple[int, int, int]] = {}
 
     def request_stop(self, _number: int, _frame: object) -> None:
         self._is_stopped = True
@@ -535,8 +576,22 @@ class Supervisor:
         self._state.log_bytes = (folder / "run.log").stat().st_size
         self._state.phase = "finished"
         self._state.save(folder)
+        self._wait_for_left()
         for ticket in self._tickets:
             ticket.unlink(missing_ok=True)
+
+    def _wait_for_left(self) -> None:
+        """Keep our turn while something that we may not stop still works in the checkout.
+
+        The caller has its answer by now and may have deleted the run's folder, so nothing is written there any more.
+        """
+        if not self._left:
+            return
+        with suppress(OSError):
+            for ticket in self._tickets:
+                ticket.write_text(describe_processes(self._left), encoding="utf-8")
+        while members_of(self._left, None):
+            time.sleep(TRACK_SECONDS)
 
     def _check_caller(self) -> None:
         if self._is_stopped:
@@ -567,13 +622,16 @@ class Supervisor:
                 if turn != reported or time.monotonic() - reported_at >= QUEUE_REPORT_SECONDS:
                     add_note(
                         self.spec.folder,
-                        f"waiting for {resource.name}, place {turn.place}; {self._describe(turn.holder)}",
+                        f"waiting for {resource.name}, place {turn.place}; {self._describe(turn)}",
                     )
                     reported = turn
                     reported_at = time.monotonic()
                 time.sleep(TICK_SECONDS * 2)
 
-    def _describe(self, run_id: str) -> str:
+    def _describe(self, turn: Turn) -> str:
+        run_id: str = turn.holder
+        if turn.left:
+            return f"run {run_id} is over, but {turn.left} still runs"
         folder: Path = self.spec.root / "runs" / run_id
         try:
             command: str = " ".join(texts_of(read_json(folder / "spec.json"), "command"))
@@ -582,8 +640,8 @@ class Supervisor:
             return f"run {run_id} has it"
         return f"run {run_id} ({command[:80]}) has it, for {span(held)}"
 
-    def _git(self, folder: Path, *arguments: str) -> None:
-        result: subprocess.CompletedProcess[str] = subprocess.run(
+    def _ask_git(self, folder: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
             [*GIT, "-C", str(folder), *arguments],
             env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1", "GIT_TERMINAL_PROMPT": "0"},
             stdin=subprocess.DEVNULL,
@@ -592,11 +650,17 @@ class Supervisor:
             errors="replace",
             check=False,
         )
+
+    def _git(self, folder: Path, *arguments: str) -> None:
+        result: subprocess.CompletedProcess[str] = self._ask_git(folder, *arguments)
         if result.returncode != 0:
             raise AgentError(f"git {arguments[0]} failed: {' '.join(result.stderr.split())[-400:]}")
 
     def _check_out(self) -> None:
-        """Make the lane's checkout exactly the commit. Files the project ignores (build caches) stay unless `clean`."""
+        """Make the lane's checkout exactly the commit.
+
+        Files the project ignores (build caches) stay, unless `clean` is asked for or another project left them.
+        """
         spec: Spec = self.spec
         self._git(spec.repository, "cat-file", "-e", f"{spec.commit}^{{commit}}")
         gate: int | None = lock_file(spec.repository.parent / "lock", wait=True)
@@ -625,8 +689,25 @@ class Supervisor:
                 left.unlink()
         self._git(spec.tree, "checkout", "--quiet", "--force", "--detach", spec.commit)
         self._git(spec.tree, "reset", "--quiet", "--hard", spec.commit)
-        self._git(spec.tree, "clean", "-ffdq", *(["-x"] if spec.is_clean else []))
+        is_foreign: bool = self._is_another_project()
+        if is_foreign:
+            text: str = (
+                "the last run here has no history in common with this one, so it may be another project called "
+                f"{spec.project}; the files it left are deleted, and --project gives each a name of its own"
+            )
+            add_note(spec.folder, text)
+        self._git(spec.tree, "clean", "-ffdq", *(["-x"] if spec.is_clean or is_foreign else []))
         self._git(spec.repository, "update-ref", f"refs/host-run/last/{spec.lane}", spec.commit)
+
+    def _is_another_project(self) -> bool:
+        """Whether the lane's last commit shares no history with this one, as with two projects whose folders have one name.
+
+        A shallow clone of a newer commit, or a project without a commit yet, looks the same and loses its caches too.
+        """
+        last: str = f"refs/host-run/last/{self.spec.lane}"
+        if self._ask_git(self.spec.repository, "rev-parse", "--verify", "--quiet", last).returncode != 0:
+            return False
+        return self._ask_git(self.spec.repository, "merge-base", last, self.spec.commit).returncode == 1
 
     def _is_checkout(self) -> bool:
         if not (self.spec.tree / ".git").is_file():
@@ -671,6 +752,9 @@ class Supervisor:
 
     def _run_command(self) -> int:
         folder: Path = self.spec.folder
+        # A stop that came during the checkout must not let the command begin.
+        self._check_caller()
+        self._was_there = {file: stamp_of(file) for pattern in self._patterns() for file in self._find_files(pattern)}
         self._state.phase = "running"
         self._state.since = time.time()
         self._state.save(folder)
@@ -681,10 +765,14 @@ class Supervisor:
             try:
                 code: int = self._watch(process)
             finally:
-                left: list[int] = stop_members(self._known, self._group)
-                process.wait()
-        if left:
-            add_note(folder, f"stopped {len(left)} processes that the command left running")
+                stopped: Stopped = stop_members(self._known, self._group)
+                self._left = dict(stopped.left)
+                if stopped.left:
+                    add_note(folder, f"{stopped.note}; the next run here waits until that has ended")
+                else:
+                    process.wait()
+        if stopped.count > 0 and not stopped.left:
+            add_note(folder, stopped.note)
         return code if code >= 0 else 128 - code
 
     def _run_and_collect(self) -> int:
@@ -717,12 +805,10 @@ class Supervisor:
             self._check_caller()
             if 0 < self.spec.time_limit <= now - started:
                 limit: str = span(self.spec.time_limit)
-                raise RunEnded("time-limit", 124, f"time limit: the command ran longer than {limit} and was stopped")
+                raise RunEnded("time-limit", 124, f"time limit: the command ran longer than {limit}")
             if 0 < self.spec.idle_limit <= now - output_at:
                 quiet: str = span(self.spec.idle_limit)
-                raise RunEnded(
-                    "idle-limit", 125, f"idle limit: the command printed nothing for {quiet} and was stopped"
-                )
+                raise RunEnded("idle-limit", 125, f"idle limit: the command printed nothing for {quiet}")
             if now - tracked_at >= TRACK_SECONDS:
                 self._track()
                 tracked_at = now
@@ -732,18 +818,71 @@ class Supervisor:
         """Copy the results out of the checkout while it is still ours: the next run may start as soon as we let go."""
         work: Path = self.spec.tree / self.spec.directory
         target: Path = self.spec.folder / "results"
-        for pattern in (*self.spec.pull, *self.spec.pull_optional):
-            files: set[Path] = set()
-            for name in glob.glob(str(Path(glob.escape(str(work))) / pattern), recursive=True):
-                path: Path = Path(name)
-                files.update(path.rglob("*") if path.is_dir() else [path])
-            wanted: list[Path] = [file for file in sorted(files) if file.is_file()]
+        old: set[str] = set()
+        for pattern in self._patterns():
+            wanted: list[Path] = self._find_files(pattern)
             for file in wanted:
+                if self._was_there.get(file) == stamp_of(file):
+                    old.add(file.relative_to(work).as_posix())
                 copy: Path = target / file.relative_to(work)
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(file, copy)
             if not wanted and pattern in self.spec.pull:
                 self._state.missing.append(pattern)
+        if old:
+            more: str = f" and {len(old) - 3} more" if len(old) > 3 else ""
+            text: str = f"this run did not write {', '.join(sorted(old)[:3])}{more}: there before its command started"
+            add_note(self.spec.folder, text)
+
+    def _patterns(self) -> tuple[str, ...]:
+        return (*self.spec.pull, *self.spec.pull_optional)
+
+    def _find_files(self, pattern: str) -> list[Path]:
+        """The files a pattern stands for, with everything in a folder that it stands for."""
+        files: set[Path] = set()
+        for path in matches_of(self.spec.tree / self.spec.directory, Path(pattern).parts):
+            files.update(path.rglob("*") if path.is_dir() else [path])
+        return [file for file in sorted(files) if file.is_file()]
+
+
+def matches_of(folder: Path, parts: tuple[str, ...]) -> Iterator[Path]:
+    """What a pattern finds in a folder, by the rules of `glob` but for one: a link to a folder is followed only when the
+    pattern names it. A project may have links that lead round in circles, or out of the checkout.
+    """
+    if not parts:
+        yield folder
+        return
+    part, rest = parts[0], parts[1:]
+    if not glob.has_magic(part):
+        if os.path.exists(folder / part):
+            yield from matches_of(folder / part, rest)
+        return
+    is_deep: bool = part == "**"
+    if is_deep:
+        yield from matches_of(folder, rest)
+    for name in names_in(folder):
+        path: Path = folder / name
+        is_folder: bool = os.path.isdir(path)
+        if (name.startswith(".") and not part.startswith(".")) or (is_folder and path.is_symlink()):
+            continue
+        if is_deep:
+            yield from matches_of(path, parts) if is_folder else ()
+        elif fnmatch.fnmatchcase(name, part):
+            yield from matches_of(path, rest)
+
+
+def names_in(folder: Path) -> list[str]:
+    """What is in a folder. Nothing for a file, or for a folder that may not be read."""
+    try:
+        return sorted(os.listdir(folder))
+    except OSError:
+        return []
+
+
+def stamp_of(file: Path) -> tuple[int, int, int]:
+    """What changes when a file is written again, also when its new time is set to an old one."""
+    found: os.stat_result = file.stat()
+    return found.st_ino, found.st_size, found.st_ctime_ns
 
 
 def supervise(folder: Path) -> None:
@@ -813,6 +952,8 @@ def start(request: dict[str, object], source: bytes) -> None:
     folder: Path = run_folder(request)
     parse_spec(request)
     additions: dict[str, str] = {**text_map_of(request, "environment"), **text_map_of(request, "secrets")}
+    if "PATH" in additions:
+        raise AgentError("PATH cannot be set as a variable; list its folders under path")
     paths: list[str] = [str(Path(item).expanduser()) for item in texts_of(request, "path")]
     if not (folder / "state.json").exists():
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)

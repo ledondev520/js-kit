@@ -83,6 +83,8 @@ function parseHost(value: unknown, where: string): Host {
   const minFreeGb: unknown = value['minFreeGb'] ?? 0;
   if (typeof minFreeGb !== 'number' || !(minFreeGb >= 0)) throw wrong(name, 'minFreeGb must be a number');
   const mount: string | undefined = textField(value, 'mount', name);
+  const env: Record<string, string> = mapField(value, 'env', name, isText);
+  if (Object.hasOwn(env, 'PATH')) throw wrong(name, 'env cannot hold PATH; list its folders under path');
   return {
     name,
     ssh: target,
@@ -90,7 +92,7 @@ function parseHost(value: unknown, where: string): Host {
     ...(mount === undefined ? {} : { mount }),
     minFreeGb,
     path: textsField(value, 'path', name),
-    env: mapField(value, 'env', name, isText),
+    env,
     can: textsField(value, 'can', name),
     slots: mapField(value, 'slots', name, isSlotSize),
   };

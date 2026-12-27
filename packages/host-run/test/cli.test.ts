@@ -104,6 +104,15 @@ describe('host-run', (): void => {
     expect(isAlive(Number(command.output()))).toBe(false);
   });
 
+  it('stops the run when nobody reads its output any more, as with head', async (): Promise<void> => {
+    const command: Command = new Command(['--', 'bash', '-c', 'echo $$; while sleep 0.2; do echo more; done']);
+    await waitFor('the run', (): boolean => command.output().includes('\n'));
+    const pid: number = Number(command.output().split('\n')[0]);
+    command.child.stdout.destroy();
+    expect(await command.ended).toMatchObject({ code: 141 });
+    expect(isAlive(pid)).toBe(false);
+  });
+
   it('that is killed itself does not leave its run going for longer than the grace', async (): Promise<void> => {
     const command: Command = new Command(['--grace', '10s', '--', 'bash', '-c', 'echo $$; sleep 300']);
     await waitFor('the run', (): boolean => command.output() !== '');
