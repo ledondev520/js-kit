@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool-events-1.schema.json",
+  "title": "One line of a tool's events, major 1",
+  "description": "What a tool may write. A tool prints one of these per line on stdout: UTF-8, a newline only, no line over 1 MiB, hello first and exactly one result, error or cancelled last. Order, numbering and the exit code are in the README, because a schema sees one line at a time. A tool adds fields and event types of its own; a reader ignores the ones it does not know.",
+  "type": "object",
+  "required": ["type", "seq", "t_ms"],
+  "properties": {
+    "type": { "type": "string", "minLength": 1 },
+    "seq": { "type": "integer", "minimum": 0, "description": "From 0, rising by one." },
+    "t_ms": { "type": "integer", "minimum": 0, "description": "Milliseconds since the tool started, from a clock that never goes back." }
+  },
+  "allOf": [
+    { "if": { "properties": { "type": { "const": "hello" } } }, "then": { "$ref": "#/$defs/hello" } },
+    { "if": { "properties": { "type": { "const": "stage" } } }, "then": { "$ref": "#/$defs/stage" } },
+    { "if": { "properties": { "type": { "const": "progress" } } }, "then": { "$ref": "#/$defs/progress" } },
+    { "if": { "properties": { "type": { "enum": ["warning", "error"] } } }, "then": { "$ref": "#/$defs/coded" } },
+    { "if": { "properties": { "type": { "const": "cancelled" } } }, "then": { "$ref": "#/$defs/cancelled" } }
+  ],
+  "$defs": {
+    "name": { "type": "string", "minLength": 1 },
+    "hello": {
+      "description": "The first line, written before the arguments are checked.",
+      "required": ["schema", "schema_version", "tool", "tool_version"],
+      "properties": {
+        "schema": { "$ref": "#/$defs/name", "description": "The tool's own event schema, such as example-events." },
+        "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+        "tool": { "$ref": "#/$defs/name" },
+        "tool_version": { "$ref": "#/$defs/name" },
+        "contract": { "$ref": "#/$defs/name", "description": "For a tool that several programs implement: which agreement this one keeps." },
+        "pid": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "stage": {
+      "description": "A named part of the job begins.",
+      "required": ["stage"],
+      "properties": { "stage": { "$ref": "#/$defs/name" } }
+    },
+    "progress": {
+      "description": "How far the job is. fraction never goes back, and is null while the total is not known.",
+      "properties": { "fraction": { "type": ["number", "null"], "minimum": 0, "maximum": 1 } }
+    },
+    "coded": {
+      "description": "warning: the job goes on. error: the last line, exit code 1. The list of codes only grows. message is for a developer and never repeats a path the caller gave.",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "message": { "type": "string" },
+        "details": { "type": "object" }
+      }
+    },
+    "cancelled": {
+      "description": "The last line, exit code 130, or 129 or 143 for SIGHUP or SIGTERM.",
+      "required": ["reason"],
+      "properties": { "reason": { "$ref": "#/$defs/name", "description": "stdin_closed, command or signal." } }
+    }
+  }
+}

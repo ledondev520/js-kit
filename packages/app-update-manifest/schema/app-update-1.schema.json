@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uppercut:app-update-1",
+  "title": "App update manifest, version 1",
+  "description": "What a writer writes. A reader takes more: unknown fields, and digests in capitals or with colons.",
+  "type": "object",
+  "required": ["format", "app", "version", "released", "files"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "app-update/1" },
+    "app": {
+      "description": "The app's id or Android package name. A reader refuses a manifest for another app.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "channel": { "type": "string", "pattern": "\\S" },
+    "version": {
+      "description": "Semantic Versioning 2.0.0, each number at most nine digits.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "version_code": {
+      "description": "Android's own number for the build. Required when there is an android file.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2100000000
+    },
+    "released": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z)?$"
+    },
+    "notes": { "type": "string" },
+    "notes_url": { "$ref": "#/$defs/page" },
+    "page": {
+      "description": "A page a person can open to get the new version.",
+      "$ref": "#/$defs/page"
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/file" }
+    }
+  },
+  "allOf": [
+    {
+      "description": "Without a page there has to be a file, and every file an address.",
+      "if": { "not": { "required": ["page"] } },
+      "then": { "properties": { "files": { "minItems": 1, "items": { "required": ["url"] } } } }
+    },
+    {
+      "description": "Android compares version codes, and refuses a file signed with another key.",
+      "if": {
+        "properties": { "files": { "contains": { "properties": { "target": { "const": "android" } } } } }
+      },
+      "then": {
+        "required": ["version_code"],
+        "properties": {
+          "files": {
+            "items": {
+              "if": { "properties": { "target": { "const": "android" } } },
+              "then": { "required": ["signer_sha256"] }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "page": { "type": "string", "pattern": "^https://[a-z0-9]+([.-]+[a-z0-9]+)*(:[0-9]{1,5})?([/?#][!#-;=?-\\[\\]-~]*)?$" },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "file": {
+      "type": "object",
+      "required": ["target", "name", "size", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "target": { "type": "string", "pattern": "^[a-z0-9_]+(-[a-z0-9_]+)*$" },
+        "name": { "type": "string", "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$" },
+        "url": {
+          "description": "A name beside the manifest, a path on its host, or a full address.",
+          "type": "string",
+          "pattern": "^(/?|https?://[a-z0-9]+([.-]+[a-z0-9]+)*(:[0-9]{1,5})?/)[A-Za-z0-9._~+@=-]+(/[A-Za-z0-9._~+@=-]+)*$"
+        },
+        "size": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/digest" },
+        "min_system": { "type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){0,3}$" },
+        "signer_sha256": { "$ref": "#/$defs/digest" }
+      }
+    }
+  }
+}

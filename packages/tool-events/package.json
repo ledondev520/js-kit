@@ -1,0 +1,81 @@
+{
+  "name": "@uppercut-labs/tool-events",
+  "version": "1.0.0",
+  "description": "One rule for the progress lines a command-line tool prints for the app that runs it: a JSON schema, shared cases, a reader, a writer, a runner for Node and Electron, and a command that runs any program and judges its lines.",
+  "license": "MIT",
+  "author": "Uppercut Labs <packages@uppercut-labs.com>",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./cases/streams.json": "./cases/streams.json",
+    "./cases/writer.json": "./cases/writer.json",
+    "./cases/capabilities.json": "./cases/capabilities.json",
+    "./schema/events.json": "./schema/tool-events-1.schema.json",
+    "./schema/capabilities.json": "./schema/tool-capabilities-1.schema.json",
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "tool-events": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "cases",
+    "schema",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && tsc -p tsconfig.test.json && vitest run",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
+  },
+  "keywords": [
+    "ndjson",
+    "progress",
+    "cli",
+    "child-process",
+    "contract"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uppercut-labs/js-kit.git",
+    "directory": "packages/tool-events"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@uppercut-labs/electron-child-process-runner": "^1.0.1"
+  },
+  "peerDependencies": {
+    "@types/node": ">=22"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "ajv": "8.17.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "bugs": {
+    "url": "https://github.com/uppercut-labs/js-kit/issues"
+  },
+  "homepage": "https://github.com/uppercut-labs/js-kit/tree/main/packages/tool-events#readme",
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool-capabilities-1.schema.json",
+  "title": "What a tool answers to --capabilities, major 1",
+  "description": "One JSON object on stdout, exit code 0. It never fails because a helper program is missing; it says so in a field of its own.",
+  "type": "object",
+  "required": ["schema", "schema_version", "tool", "tool_version", "events"],
+  "properties": {
+    "schema": { "$ref": "#/$defs/name", "description": "Such as example-capabilities." },
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "tool": { "$ref": "#/$defs/name" },
+    "tool_version": { "$ref": "#/$defs/name" },
+    "contract": { "$ref": "#/$defs/name" },
+    "events": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "contains": { "const": 1 }, "description": "The majors of the event rule this tool speaks." },
+    "features": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Such as stdin-control." }
+  },
+  "$defs": { "name": { "type": "string", "minLength": 1 } }
+}
