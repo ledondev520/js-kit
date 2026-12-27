@@ -176,13 +176,11 @@ async function sendOnce(
   }
 }
 
-async function discardBody(response: Response): Promise<void> {
-  try {
-    // An unread body holds its connection open.
-    await response.body?.cancel();
-  } catch {
-    // The connection is already gone, which is all this was for.
-  }
+/** An unread body holds its connection open. Not waited for: after a `clone()`, this only ends once the copy is read. */
+function discardBody(response: Response): void {
+  response.body?.cancel().catch((): void => {
+    // The body was read or its connection is gone, which is all this was for.
+  });
 }
 
 /**
@@ -214,7 +212,9 @@ export async function retryFetch(
   const signal: AbortSignal | undefined = init.signal ?? (isRequest(input) ? input.signal : undefined);
   const statuses: readonly number[] = options.statuses ?? RETRIED_STATUSES;
   const mayRepeat: boolean = options.isIdempotent ?? isIdempotentRequest(request);
-  const lastAttempt: number = isRepeatable(init) ? attempts : 1;
+  // `fetch` answers a scheme it does not know, such as "htps:", with the same TypeError as a lost connection.
+  const isWebUrl: boolean = /^https?:/.test(request.url);
+  const lastAttempt: number = isRepeatable(init) && isWebUrl ? attempts : 1;
   const startedAt: number = performance.now();
 
   async function tryOnce(attempt: number): Promise<RetryOutcome> {
@@ -257,7 +257,7 @@ export async function retryFetch(
     }
     options.onRetry?.({ attempt, delayMs, outcome });
     if (outcome.kind === "response") {
-      await discardBody(outcome.response);
+      discardBody(outcome.response);
     }
     // An abort that came before the wait started would not wake it.
     signal?.throwIfAborted();

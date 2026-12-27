@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/http-retry",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A fetch that retries on 429, 5xx and network errors: it waits as long as Retry-After says or backs off, repeats only requests that are safe to repeat, keeps to a total time limit and stops at once when aborted. No dependencies.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",

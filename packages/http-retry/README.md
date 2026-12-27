@@ -1,6 +1,6 @@
 # @uppercut-labs/http-retry
 
-`fetch` that tries again after 429, 500, 502, 503, 504 or a lost connection. It waits as long as the server's `Retry-After` says, or backs off, repeats only requests that are safe to repeat, and can keep every try and wait inside one time limit. It is the TypeScript side of the Python package `uppercut-http-retry`: both give the same answers to the cases in `cases/http-retry.json`.
+`fetch` that tries again after 429, 500, 502, 503, 504 or a lost connection. It waits as long as the server's `Retry-After` says, up to 30 seconds unless you allow more, or backs off, repeats only requests that are safe to repeat, and can keep every try and wait inside one time limit. It is the TypeScript side of the Python package `uppercut-http-retry`: both give the same answers to the cases in `cases/http-retry.json`.
 
 ## Install
 
@@ -42,14 +42,14 @@ When the tries or the time run out you get the last response as it came, so chec
 | Lost connection, or a try that ran out of time | Yes | No, for the same reason |
 | Any other status | No | No |
 
-A POST or PATCH is treated like a GET when it has an `Idempotency-Key` header, or when you pass `isIdempotent: true`. An abort, a bad URL and a bad header are never retried. A body that is a stream is sent once, because it cannot be read again. A `Request` with a body is copied for each try.
+A POST or PATCH is treated like a GET when it has an `Idempotency-Key` header, or when you pass `isIdempotent: true`. An abort, a bad header, and a URL that is broken or not http are never retried. A body that is a stream is sent once, because it cannot be read again. A `Request` with a body is copied for each try.
 
 ## How long it waits
 
 - A usable `Retry-After` comes first: a number of seconds or an HTTP date. A date in the past means no wait. Anything else in the header is ignored.
 - Then `defaultRetryAfterMs`, when you set one.
 - Otherwise it backs off: 1, 2, 4, 8 seconds, by `baseDelayMs` and `factor`.
-- The result is raised to `minDelayMs` and cut to `maxDelayMs`. With `maxDelayMs: null` it trusts the server however long it asks. Pair that with `budgetMs`, and a wait that does not fit returns the 429 at once.
+- The result is raised to `minDelayMs` and cut to `maxDelayMs`, so by default a server that asks for five minutes is asked again after 30 seconds. With `maxDelayMs: null` it trusts the server however long it asks. Pair that with `budgetMs`, and a wait that does not fit returns the 429 at once.
 
 ## Options
 
