@@ -67,7 +67,8 @@ export async function checkForUpdate(page: Page): Promise<UpdateOutcome> {
       // The event may come a moment after update() is done.
       await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 100); });
       const next: ServiceWorker | null = found ?? registration.installing ?? registration.waiting ?? registration.active;
-      if (next === null || known.includes(next)) return "no-update";
+      // The browser also looks for a new worker by itself, on a reload for one, and may have found it before this did.
+      if (next === null || known.includes(next)) return registration.waiting === null ? "no-update" : "waiting";
       for (;;) {
         if (next.state === "redundant") return "install-failed";
         if (next.state === "activated") return "active";

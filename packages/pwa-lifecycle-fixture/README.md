@@ -82,7 +82,7 @@ await site.close();
 | `checkForUpdate` says | Means |
 | --- | --- |
 | `no-update` | The worker is the one the browser already has |
-| `waiting` | The new version is installed and waits for the page |
+| `waiting` | The new version is installed and waits for the page, also when the browser found it by itself before you asked |
 | `active` | The new version took over |
 | `install-failed` | A new version was found and gave up, for example over a file that answered 503. The old one stays |
 | `check-failed` | The worker's script could not be fetched |
