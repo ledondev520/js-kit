@@ -1,7 +1,14 @@
-import type { PictureComparison, PictureResult } from "./compare.js";
+import type { PictureComparison, PictureResult, ToleratedPicture } from "./compare.js";
 
 function assertNever(_value: never): never {
   throw new Error("Unexpected kind of picture result");
+}
+
+function whyTolerated({ changedPixels, edgePixels, closePixels }: ToleratedPicture): string {
+  if (changedPixels > 0) return `${changedPixels} px changed, within the limit`;
+  if (closePixels === 0) return `${edgePixels} px differ, all taken for the soft edges of shapes`;
+  if (edgePixels === 0) return `${closePixels} px differ, all by less than the threshold`;
+  return `${edgePixels + closePixels} px differ: ${edgePixels} taken for the soft edges of shapes, ${closePixels} by less than the threshold`;
 }
 
 function describe(picture: PictureResult): string | null {
@@ -9,9 +16,7 @@ function describe(picture: PictureResult): string | null {
     case "same":
       return null;
     case "tolerated":
-      return picture.changedPixels > 0
-        ? `not counted  ${picture.name}: ${picture.changedPixels} px changed, within the limit`
-        : `not counted  ${picture.name}: ${picture.edgePixels} px differ, all taken for the soft edges of shapes`;
+      return `not counted  ${picture.name}: ${whyTolerated(picture)}`;
     case "changed": {
       const { left, top, right, bottom }: typeof picture.area = picture.area;
       const drawn: string = picture.diffFile === null ? "" : `, drawn in ${picture.diffFile}`;
