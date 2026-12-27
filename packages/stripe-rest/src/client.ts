@@ -110,11 +110,12 @@ function checkIdempotencyKey(key: string | null): void {
 
 function refusalKind(status: number, type: string | undefined): StripeErrorKind {
   if (type === "card_error") return "card";
+  // Before the type: an in-progress request on the same key is a conflict, whatever type it is reported under.
+  if (status === 409) return "conflict";
   if (type === "idempotency_error") return "idempotency";
   if (status === 401) return "authentication";
   if (status === 403) return "permission";
   if (status === 404) return "not-found";
-  if (status === 409) return "conflict";
   if (status === 429) return "rate-limit";
   return status >= 400 && status < 500 ? "invalid-request" : "api";
 }
@@ -136,7 +137,7 @@ function refusal(call: Call, response: Response, body: unknown): StripeError {
     param: textField(error, "param"),
     requestId: response.headers.get("request-id") ?? undefined,
     shouldRetry: advice === null ? status === 409 || status === 429 || status >= 500 : advice === "true",
-    isOutcomeUnknown: call.method !== "GET" && kind !== "idempotency" && isUnsettled,
+    isOutcomeUnknown: call.method !== "GET" && isUnsettled,
     providerMessage: textField(error, "message"),
   });
 }
