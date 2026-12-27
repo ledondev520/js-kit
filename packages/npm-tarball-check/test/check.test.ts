@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkPackage, type CheckReport, type Finding, type PackedPackage, packPackage } from "../src/index.ts";
-import { type CommandResult, createFolder, createPackage, type Files, type Manifest, npmPath, removeFolders, runCheck } from "./fixture.ts";
+import { type CommandResult, createFolder, createPackage, type Files, type Manifest, npmPath, packageRoot, removeFolders, runCheck } from "./fixture.ts";
 
 afterAll(removeFolders);
 
@@ -155,7 +155,7 @@ const BROKEN: readonly BrokenPackage[] = [
     name: "a command without a #! line",
     manifest: { bin: { sample: "bin/sample.js" } },
     files: { "bin/sample.js": 'import "node:fs"; console.log("hi");' },
-    expected: [["command", "sample --help", /^it exited \d+/]],
+    expected: [["command", "sample --help", /^bin\/sample\.js has no #! line, so it is not run with Node/]],
   },
   {
     name: "a command that prints nothing",
@@ -276,6 +276,15 @@ describe("options", (): void => {
   });
 });
 
+// On Windows npm's link starts the program, so the system has no `#!` line to refuse.
+it.skipIf(process.platform === "win32")("reports a command that the system refuses to start, and goes on", async (): Promise<void> => {
+  const folder: string = createPackage({ bin: { gone: "bin/gone", sample: "bin/sample.js" } }, { "bin/gone": "#!/gone/node\n", "bin/sample.js": COMMAND });
+  const run: CommandResult = await runCheck([], folder);
+  expect(run.stderr).toBe("FAIL  gone --help it could not start (ENOENT): the program its #! line names is not there\n");
+  expect(run.stdout).toContain("run sample --help");
+  expect(run.code).toBe(1);
+});
+
 describe("when the check itself cannot run", (): void => {
   it("exits 2 and says why", async (): Promise<void> => {
     const folder: string = createPackage();
@@ -327,6 +336,7 @@ describe("when the check itself cannot run", (): void => {
   });
 
   it("knows its own version", async (): Promise<void> => {
-    expect((await runCheck(["--version"], createFolder({}))).stdout).toBe("1.0.0\n");
+    const version: string = (await runCheck(["--version"], createFolder({}))).stdout.trim();
+    expect(readFileSync(join(packageRoot, "package.json"), "utf8")).toContain(`"version": "${version}"`);
   });
 });

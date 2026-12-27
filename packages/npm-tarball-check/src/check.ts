@@ -13,7 +13,7 @@ import {
 import { type Consumer, type InstallOptions, withInstalledPackage } from "./consumer.js";
 import { type PackageExport, packageExports } from "./exports.js";
 import { type JsonObject, objectField } from "./json.js";
-import { failureText, runCommand, type RunResult, withoutFolder } from "./run.js";
+import { failureText, refusedFile, runCommand, type RunResult, withoutFolder } from "./run.js";
 import { manifestOf, openTarball, type PackedFile, type PackedPackage, packPackage } from "./tarball.js";
 import { findTypescript, typeFindings } from "./type-check.js";
 
@@ -109,9 +109,28 @@ async function runInstalled({ name, args }: CommandRun, { folder, env }: Consume
   return runCommand(`"${link}"`, quoted, { cwd: folder, env, timeoutMs: RUN_TIMEOUT_MS, isShell: true });
 }
 
-async function checkCommand(command: CommandRun, version: string, consumer: Consumer): Promise<CheckResult> {
+const REFUSED_FILE = {
+  EACCES: "the file, or the program its #! line names, is not executable",
+  ENOENT: "the program its #! line names is not there",
+} as const satisfies Readonly<Record<"EACCES" | "ENOENT", string>>;
+
+async function checkCommand(command: CommandRun, file: PackedFile | undefined, version: string, consumer: Consumer): Promise<CheckResult> {
   const shown: string = [command.name, ...command.args].join(" ");
-  const run: RunResult = await runInstalled(command, consumer);
+  function failed(message: string): CheckResult {
+    return { checked: [], findings: [{ check: "command", subject: shown, message }] };
+  }
+  // Said before it runs, because what happens then depends on the system: sh trips over the code, or whatever opens .js files on Windows does.
+  if (file !== undefined && isCode(file.path) && !new TextDecoder().decode(file.data.subarray(0, 2)).startsWith("#!")) {
+    return failed(`${file.path} has no #! line, so it is not run with Node. Start it with #!/usr/bin/env node`);
+  }
+  let run: RunResult;
+  try {
+    run = await runInstalled(command, consumer);
+  } catch (error: unknown) {
+    const code: "EACCES" | "ENOENT" | undefined = refusedFile(error);
+    if (code === undefined) throw error;
+    return failed(`it could not start (${code}): ${REFUSED_FILE[code]}`);
+  }
   const isVersion: boolean = command.args.length === 1 && command.args[0] === "--version";
   const message: string | undefined =
     run.code !== 0
@@ -121,8 +140,7 @@ async function checkCommand(command: CommandRun, version: string, consumer: Cons
         : run.stdout.trim() === "" && run.stderr.trim() === ""
           ? "it exited 0 and printed nothing"
           : undefined;
-  if (message === undefined) return { checked: [`run ${shown}`], findings: [] };
-  return { checked: [], findings: [{ check: "command", subject: shown, message }] };
+  return message === undefined ? { checked: [`run ${shown}`], findings: [] } : failed(message);
 }
 
 async function checkScript(script: string, { folder, env }: Consumer): Promise<CheckResult> {
@@ -177,7 +195,8 @@ async function checkInstalled(
   for (const command of commands.filter((each: PackageCommand): boolean => !skipped.includes(each.name))) {
     const given: readonly CommandRun[] = (options.commands ?? []).filter((each: CommandRun): boolean => each.name === command.name);
     const runs: readonly CommandRun[] = given.length > 0 ? given : [{ name: command.name, args: ["--help"] }];
-    for (const each of runs) results.push(await checkCommand(each, version, consumer));
+    const file: PackedFile | undefined = files.find(({ path }: PackedFile): boolean => path === command.path);
+    for (const each of runs) results.push(await checkCommand(each, file, version, consumer));
   }
   if (options.script !== undefined) results.push(await checkScript(options.script, consumer));
   return joinResults(results);
