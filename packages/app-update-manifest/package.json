@@ -1,0 +1,71 @@
+{
+  "name": "@uppercut-labs/app-update-manifest",
+  "version": "1.0.0",
+  "description": "One rule for the file an app reads to learn about a new version, on Android and desktop: a JSON schema, shared cases, a reader, the decision whether to offer an update, signed manifests, and a command that makes and checks the file.",
+  "license": "MIT",
+  "author": "Uppercut Labs <packages@uppercut-labs.com>",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./cases/manifests.json": "./cases/manifests.json",
+    "./cases/versions.json": "./cases/versions.json",
+    "./cases/decisions.json": "./cases/decisions.json",
+    "./schema.json": "./schema/app-update-1.schema.json",
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "app-update": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "cases",
+    "schema",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && tsc -p tsconfig.test.json && vitest run --exclude test/apk.test.ts",
+    "test:android": "npm run build && vitest run test/apk.test.ts",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
+  },
+  "keywords": [
+    "update",
+    "manifest",
+    "android",
+    "apk",
+    "sha256",
+    "contract"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uppercut-labs/js-kit.git",
+    "directory": "packages/app-update-manifest"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "ajv": "8.17.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "bugs": {
+    "url": "https://github.com/uppercut-labs/js-kit/issues"
+  },
+  "homepage": "https://github.com/uppercut-labs/js-kit/tree/main/packages/app-update-manifest#readme",
+  "publishConfig": {
+    "access": "public"
+  }
+}
