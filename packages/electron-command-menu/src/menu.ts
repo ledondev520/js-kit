@@ -51,7 +51,7 @@ export interface IpcMainLike {
 }
 
 export interface AppLike {
-  dock?: { setMenu(menu: MenuLike): void } | null;
+  dock?: { setMenu(menu: MenuLike): void } | null | undefined;
 }
 
 // ---- options ---------------------------------------------------------------
